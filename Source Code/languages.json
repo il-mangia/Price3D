@@ -7,8 +7,6 @@
     "settings": "Settings",
     "language": "Language:",
     "group_data": "Print data",
-    "group_print_data": "Print data",
-    "group_print_costs": "Print costs",
     "time_hours": "Print time — Hours:",
     "minutes": "Minutes:",
     "grams": "Material used (g):",
@@ -61,9 +59,6 @@
     "material_cost": "Material cost (€/kg):",
     "design_rate": "Design rate (€/h):",
     "pc_power": "PC power while designing (W):",
-    "usura_ammortamento": "Wear/amortization:",
-    "scarti": "Waste/failed prints:",
-    "ricarico": "Markup (%):",
     "save_profile": "Save profile",
     "new_profile": "New profile (clear fields)",
     "msg_noname_title": "Missing name",
@@ -122,9 +117,7 @@
     "upd_offline": "Could not check for updates (offline?).",
     "upd_beta": "You are using a Beta version: it may contain bugs.",
     "about_title": "About Price3D",
-    "about_version": "Version",
-    "chk_include_usura": "Include usura/ammortamento",
-    "chk_include_ricarico": "Include ricarico/markup"
+    "about_version": "Version"
   },
   "it": {
     "_name": "Italiano",
@@ -134,8 +127,6 @@
     "settings": "Impostazioni",
     "language": "Lingua:",
     "group_data": "Dati di stampa",
-    "group_print_data": "Dati di stampa",
-    "group_print_costs": "Costi di stampa",
     "time_hours": "Tempo di stampa — Ore:",
     "minutes": "Minuti:",
     "grams": "Materiale usato (g):",
@@ -188,9 +179,6 @@
     "material_cost": "Costo materiale (€/kg):",
     "design_rate": "Costo progettazione (€/h):",
     "pc_power": "Consumo PC in progettazione (W):",
-    "usura_ammortamento": "Usura/ammortamento:",
-    "scarti": "Scarti e stampe fallite:",
-    "ricarico": "Ricarico (%):",
     "save_profile": "Salva profilo",
     "new_profile": "Nuovo profilo (svuota campi)",
     "msg_noname_title": "Nome mancante",
@@ -249,9 +237,7 @@
     "upd_offline": "Controllo aggiornamenti non riuscito (offline?).",
     "upd_beta": "Stai usando una versione Beta: potrebbe contenere bug.",
     "about_title": "Informazioni su Price3D",
-    "about_version": "Versione",
-    "chk_include_usura": "Include usura/ammortamento",
-    "chk_include_ricarico": "Include ricarico/markup"
+    "about_version": "Versione"
   },
   "es": {
     "_name": "Español",
@@ -261,8 +247,6 @@
     "settings": "Ajustes",
     "language": "Idioma:",
     "group_data": "Datos de impresión",
-    "group_print_data": "Datos de impresión",
-    "group_print_costs": "Costes de impresión",
     "time_hours": "Tiempo de impresión — Horas:",
     "minutes": "Minutos:",
     "grams": "Material usado (g):",
@@ -315,9 +299,6 @@
     "material_cost": "Coste material (€/kg):",
     "design_rate": "Tarifa de diseño (€/h):",
     "pc_power": "Consumo PC durante diseño (W):",
-    "usura_ammortamento": "Desgaste/amortización:",
-    "scarti": "Desperdicios/impresiones fallidas:",
-    "ricarico": "Recargo (%):",
     "save_profile": "Guardar perfil",
     "new_profile": "Nuevo perfil (vaciar campos)",
     "msg_noname_title": "Falta el nombre",
@@ -376,9 +357,7 @@
     "upd_offline": "No se pudo buscar actualizaciones (¿sin conexión?).",
     "upd_beta": "Estás usando una versión Beta: puede contener errores.",
     "about_title": "Acerca de Price3D",
-    "about_version": "Versión",
-    "chk_include_usura": "Include usura/ammortamento",
-    "chk_include_ricarico": "Include ricarico/markup"
+    "about_version": "Versión"
   },
   "fr": {
     "_name": "Français",
@@ -388,8 +367,6 @@
     "settings": "Paramètres",
     "language": "Langue :",
     "group_data": "Données d'impression",
-    "group_print_data": "Données d'impression",
-    "group_print_costs": "Coûts d'impression",
     "time_hours": "Temps d'impression — Heures :",
     "minutes": "Minutes :",
     "grams": "Matériau utilisé (g) :",
@@ -442,9 +419,6 @@
     "material_cost": "Coût matériau (€/kg) :",
     "design_rate": "Tarif conception (€/h) :",
     "pc_power": "Consommation PC en conception (W) :",
-    "usura_ammortamento": "Usure/amortissement:",
-    "scarti": "Déchets/impressions échouées:",
-    "ricarico": "Marge (%):",
     "save_profile": "Enregistrer le profil",
     "new_profile": "Nouveau profil (vider les champs)",
     "msg_noname_title": "Nom manquant",
@@ -503,8 +477,6 @@
     "upd_offline": "Verification impossible (hors ligne ?).",
     "upd_beta": "Vous utilisez une version Bêta : elle peut contenir des bugs.",
     "about_title": "À propos de Price3D",
-    "about_version": "Version",
-    "chk_include_usura": "Include usura/ammortamento",
-    "chk_include_ricarico": "Include ricarico/markup"
+    "about_version": "Version"
   }
 }
