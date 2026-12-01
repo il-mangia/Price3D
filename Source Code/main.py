@@ -154,11 +154,32 @@ _migrate_legacy()
 DEFAULT_PROFILE = {
     "nome": "Default",
     "costo_corrente": 0.25,      # €/kWh
-    "consumo_w": 1300.0,         # W stampante
+    "consumo_w": 150.0,          # W (potenza media durante la stampa)
     "costo_materiale": 13.0,     # €/kg
     "costo_progettazione": 5.0,  # €/h
     "consumo_pc_w": 150.0,       # W del PC durante la progettazione
+    "prezzo_stampante": 0.0,     # €
+    "vita_utile_ore": 3000.0,    # h
+    "manutenzione_oraria": 0.10, # €/h
+    "percentuale_scarti": 10.0,  # %
+    "costo_manodopera": 0.0,     # €/h
+    "ricarico_percentuale": 0.0, # %
 }
+
+PROFILE_KEYS = (
+    "nome",
+    "costo_corrente",
+    "consumo_w",
+    "costo_materiale",
+    "costo_progettazione",
+    "consumo_pc_w",
+    "prezzo_stampante",
+    "vita_utile_ore",
+    "manutenzione_oraria",
+    "percentuale_scarti",
+    "costo_manodopera",
+    "ricarico_percentuale",
+)
 
 FALLBACK_LANG = {"en": {"_name": "English", "header": APP_NAME}}
 
@@ -611,15 +632,16 @@ def load_profiles() -> dict:
             with open(f, "r", encoding="utf-8") as fp:
                 d = json.load(fp)
             nome = d.get("nome") or f.stem
-            profiles[nome] = {
-                "nome": nome,
-                "costo_corrente": float(d.get("costo_corrente", DEFAULT_PROFILE["costo_corrente"])),
-                "consumo_w": float(d.get("consumo_w", DEFAULT_PROFILE["consumo_w"])),
-                "costo_materiale": float(d.get("costo_materiale", DEFAULT_PROFILE["costo_materiale"])),
-                "costo_progettazione": float(d.get("costo_progettazione", DEFAULT_PROFILE["costo_progettazione"])),
-                "consumo_pc_w": float(d.get("consumo_pc_w", DEFAULT_PROFILE["consumo_pc_w"])),
-                "_file": str(f),
-            }
+            p = {"nome": nome}
+            # chiavi storiche + chiavi nuove; i profili vecchi ricevono i
+            # default dei campi nuovi senza alterare i valori già presenti.
+            # "nome" è già stato impostato sopra: si salta la conversione float.
+            for chiave in PROFILE_KEYS:
+                if chiave == "nome":
+                    continue
+                p[chiave] = float(d.get(chiave, DEFAULT_PROFILE[chiave]))
+            p["_file"] = str(f)
+            profiles[nome] = p
         except Exception:
             continue
     return profiles
@@ -628,10 +650,8 @@ def load_profiles() -> dict:
 def save_profile(d: dict) -> Path:
     PROFILES_DIR.mkdir(parents=True, exist_ok=True)
     path = PROFILES_DIR / f"{slugify(d['nome'])}.json"
-    to_save = {k: d[k] for k in (
-        "nome", "costo_corrente", "consumo_w", "costo_materiale",
-        "costo_progettazione", "consumo_pc_w"
-    )}
+    to_save = {k: float(d[k]) for k in PROFILE_KEYS if k != "nome"}
+    to_save["nome"] = d["nome"]
     with open(path, "w", encoding="utf-8") as fp:
         json.dump(to_save, fp, indent=2, ensure_ascii=False)
     return path
