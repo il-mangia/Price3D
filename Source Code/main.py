@@ -818,6 +818,29 @@ class FirstRunWizard(QDialog):
         pform.addWidget(QLabel(tr("pc_power")), 5, 0)
         self.p_pc = self._spin(0, 0.0, 5000.0, 10.0, DEFAULT_PROFILE["consumo_pc_w"])
         pform.addWidget(self.p_pc, 5, 1)
+        pform.addWidget(QLabel(tr("prof_printer_price")), 6, 0)
+        self.p_printer_price = self._spin(2, 0.0, 100000.0, 50.0, DEFAULT_PROFILE["prezzo_stampante"])
+        pform.addWidget(self.p_printer_price, 6, 1)
+        pform.addWidget(QLabel(tr("prof_printer_life")), 7, 0)
+        self.p_printer_life = self._spin(0, 0.0, 100000.0, 100.0, DEFAULT_PROFILE["vita_utile_ore"])
+        self.p_printer_life.setToolTip(tr("prof_printer_life_note"))
+        pform.addWidget(self.p_printer_life, 7, 1)
+        pform.addWidget(QLabel(tr("prof_maintenance")), 8, 0)
+        self.p_maintenance = self._spin(3, 0.0, 100.0, 0.01, DEFAULT_PROFILE["manutenzione_oraria"])
+        pform.addWidget(self.p_maintenance, 8, 1)
+        pform.addWidget(QLabel(tr("prof_waste")), 9, 0)
+        self.p_waste = self._spin(1, 0.0, 100.0, 0.5, DEFAULT_PROFILE["percentuale_scarti"])
+        pform.addWidget(self.p_waste, 9, 1)
+        pform.addWidget(QLabel(tr("prof_labor")), 10, 0)
+        self.p_labor = self._spin(2, 0.0, 500.0, 0.5, DEFAULT_PROFILE["costo_manodopera"])
+        pform.addWidget(self.p_labor, 10, 1)
+        pform.addWidget(QLabel(tr("prof_markup")), 11, 0)
+        self.p_markup = self._spin(2, 0.0, 1000.0, 5.0, DEFAULT_PROFILE["ricarico_percentuale"])
+        pform.addWidget(self.p_markup, 11, 1)
+        note = QLabel(tr("prof_warning_power"))
+        note.setObjectName("hint")
+        note.setWordWrap(True)
+        pform.addWidget(note, 12, 0, 1, 2)
         l3.addWidget(pbox)
         l3.addStretch()
         self.stack.addWidget(p3)
@@ -886,6 +909,12 @@ class FirstRunWizard(QDialog):
             "costo_materiale": self.p_material.value(),
             "costo_progettazione": self.p_design.value(),
             "consumo_pc_w": self.p_pc.value(),
+            "prezzo_stampante": self.p_printer_price.value(),
+            "vita_utile_ore": self.p_printer_life.value(),
+            "manutenzione_oraria": self.p_maintenance.value(),
+            "percentuale_scarti": self.p_waste.value(),
+            "costo_manodopera": self.p_labor.value(),
+            "ricarico_percentuale": self.p_markup.value(),
         })
         self.accept()
 
@@ -988,57 +1017,119 @@ class SettingsDialog(QDialog):
         dx = QVBoxLayout(scroll_content)
         dx.setContentsMargins(2, 2, 6, 2)
         dx.setSpacing(8)
-        box = QGroupBox(tr("profile_data"))
-        form = QGridLayout(box)
-        form.setVerticalSpacing(8)
 
+        # ---- Sezione 1: identificazione ed energia/materiale
+        sec1 = QGroupBox(tr("section_energy"))
+        f1 = QGridLayout(sec1)
+        f1.setVerticalSpacing(8)
         r = 0
-        form.addWidget(QLabel(tr("profile_name")), r, 0)
+        f1.addWidget(QLabel(tr("profile_name")), r, 0)
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText(tr("name_placeholder"))
-        form.addWidget(self.name_edit, r, 1); r += 1
+        f1.addWidget(self.name_edit, r, 1); r += 1
 
-        form.addWidget(QLabel(tr("energy_cost")), r, 0)
+        f1.addWidget(QLabel(tr("energy_cost")), r, 0)
         self.energy_spin = QDoubleSpinBox()
         self.energy_spin.setDecimals(3)
         self.energy_spin.setRange(0.0, 10.0)
         self.energy_spin.setSingleStep(0.01)
         self.energy_spin.setValue(DEFAULT_PROFILE["costo_corrente"])
-        form.addWidget(self.energy_spin, r, 1); r += 1
+        f1.addWidget(self.energy_spin, r, 1); r += 1
 
-        form.addWidget(QLabel(tr("printer_power")), r, 0)
+        f1.addWidget(QLabel(tr("printer_power")), r, 0)
         self.power_spin = QDoubleSpinBox()
         self.power_spin.setDecimals(0)
         self.power_spin.setRange(1.0, 10000.0)
         self.power_spin.setSingleStep(50.0)
         self.power_spin.setValue(DEFAULT_PROFILE["consumo_w"])
-        form.addWidget(self.power_spin, r, 1); r += 1
+        self.power_spin.setToolTip(tr("prof_warning_power"))
+        f1.addWidget(self.power_spin, r, 1); r += 1
 
-        form.addWidget(QLabel(tr("material_cost")), r, 0)
+        f1.addWidget(QLabel(tr("material_cost")), r, 0)
         self.material_spin = QDoubleSpinBox()
         self.material_spin.setDecimals(2)
         self.material_spin.setRange(0.0, 1000.0)
         self.material_spin.setSingleStep(0.5)
         self.material_spin.setValue(DEFAULT_PROFILE["costo_materiale"])
-        form.addWidget(self.material_spin, r, 1); r += 1
+        f1.addWidget(self.material_spin, r, 1); r += 1
 
-        form.addWidget(QLabel(tr("design_rate")), r, 0)
+        f1.addWidget(QLabel(tr("design_rate")), r, 0)
         self.design_spin = QDoubleSpinBox()
         self.design_spin.setDecimals(2)
         self.design_spin.setRange(0.0, 500.0)
         self.design_spin.setSingleStep(0.5)
         self.design_spin.setValue(DEFAULT_PROFILE["costo_progettazione"])
-        form.addWidget(self.design_spin, r, 1); r += 1
+        f1.addWidget(self.design_spin, r, 1); r += 1
 
-        form.addWidget(QLabel(tr("pc_power")), r, 0)
+        f1.addWidget(QLabel(tr("pc_power")), r, 0)
         self.pc_spin = QDoubleSpinBox()
         self.pc_spin.setDecimals(0)
         self.pc_spin.setRange(0.0, 5000.0)
         self.pc_spin.setSingleStep(10.0)
         self.pc_spin.setValue(DEFAULT_PROFILE["consumo_pc_w"])
-        form.addWidget(self.pc_spin, r, 1); r += 1
+        f1.addWidget(self.pc_spin, r, 1); r += 1
+        dx.addWidget(sec1)
 
-        dx.addWidget(box)
+        # ---- Sezione 2: stampante (ammortamento, manutenzione, scarti)
+        sec2 = QGroupBox(tr("section_printer"))
+        f2 = QGridLayout(sec2)
+        f2.setVerticalSpacing(8)
+        r = 0
+        f2.addWidget(QLabel(tr("prof_printer_price")), r, 0)
+        self.printer_price_spin = QDoubleSpinBox()
+        self.printer_price_spin.setDecimals(2)
+        self.printer_price_spin.setRange(0.0, 100000.0)
+        self.printer_price_spin.setSingleStep(50.0)
+        self.printer_price_spin.setValue(DEFAULT_PROFILE["prezzo_stampante"])
+        f2.addWidget(self.printer_price_spin, r, 1); r += 1
+
+        f2.addWidget(QLabel(tr("prof_printer_life")), r, 0)
+        self.printer_life_spin = QDoubleSpinBox()
+        self.printer_life_spin.setDecimals(0)
+        self.printer_life_spin.setRange(0.0, 100000.0)
+        self.printer_life_spin.setSingleStep(100.0)
+        self.printer_life_spin.setValue(DEFAULT_PROFILE["vita_utile_ore"])
+        self.printer_life_spin.setToolTip(tr("prof_printer_life_note"))
+        f2.addWidget(self.printer_life_spin, r, 1); r += 1
+
+        f2.addWidget(QLabel(tr("prof_maintenance")), r, 0)
+        self.maintenance_spin = QDoubleSpinBox()
+        self.maintenance_spin.setDecimals(3)
+        self.maintenance_spin.setRange(0.0, 100.0)
+        self.maintenance_spin.setSingleStep(0.01)
+        self.maintenance_spin.setValue(DEFAULT_PROFILE["manutenzione_oraria"])
+        f2.addWidget(self.maintenance_spin, r, 1); r += 1
+
+        f2.addWidget(QLabel(tr("prof_waste")), r, 0)
+        self.waste_spin = QDoubleSpinBox()
+        self.waste_spin.setDecimals(1)
+        self.waste_spin.setRange(0.0, 100.0)
+        self.waste_spin.setSingleStep(0.5)
+        self.waste_spin.setValue(DEFAULT_PROFILE["percentuale_scarti"])
+        f2.addWidget(self.waste_spin, r, 1); r += 1
+        dx.addWidget(sec2)
+
+        # ---- Sezione 3: lavoro e ricarico
+        sec3 = QGroupBox(tr("section_work"))
+        f3 = QGridLayout(sec3)
+        f3.setVerticalSpacing(8)
+        r = 0
+        f3.addWidget(QLabel(tr("prof_labor")), r, 0)
+        self.labor_spin = QDoubleSpinBox()
+        self.labor_spin.setDecimals(2)
+        self.labor_spin.setRange(0.0, 500.0)
+        self.labor_spin.setSingleStep(0.5)
+        self.labor_spin.setValue(DEFAULT_PROFILE["costo_manodopera"])
+        f3.addWidget(self.labor_spin, r, 1); r += 1
+
+        f3.addWidget(QLabel(tr("prof_markup")), r, 0)
+        self.markup_spin = QDoubleSpinBox()
+        self.markup_spin.setDecimals(2)
+        self.markup_spin.setRange(0.0, 1000.0)
+        self.markup_spin.setSingleStep(5.0)
+        self.markup_spin.setValue(DEFAULT_PROFILE["ricarico_percentuale"])
+        f3.addWidget(self.markup_spin, r, 1); r += 1
+        dx.addWidget(sec3)
 
         # ---- dati azienda (usati negli export al posto del logo Price3D)
         self.company_logo_src = None  # nuovo logo scelto, copiato al salvataggio
@@ -1128,6 +1219,12 @@ class SettingsDialog(QDialog):
         self.material_spin.setValue(p["costo_materiale"])
         self.design_spin.setValue(p["costo_progettazione"])
         self.pc_spin.setValue(p["consumo_pc_w"])
+        self.labor_spin.setValue(p["costo_manodopera"])
+        self.printer_price_spin.setValue(p["prezzo_stampante"])
+        self.printer_life_spin.setValue(p["vita_utile_ore"])
+        self.maintenance_spin.setValue(p["manutenzione_oraria"])
+        self.waste_spin.setValue(p["percentuale_scarti"])
+        self.markup_spin.setValue(p["ricarico_percentuale"])
 
     def _new(self):
         self.lista.clearSelection()
@@ -1137,6 +1234,12 @@ class SettingsDialog(QDialog):
         self.material_spin.setValue(DEFAULT_PROFILE["costo_materiale"])
         self.design_spin.setValue(DEFAULT_PROFILE["costo_progettazione"])
         self.pc_spin.setValue(DEFAULT_PROFILE["consumo_pc_w"])
+        self.labor_spin.setValue(DEFAULT_PROFILE["costo_manodopera"])
+        self.printer_price_spin.setValue(DEFAULT_PROFILE["prezzo_stampante"])
+        self.printer_life_spin.setValue(DEFAULT_PROFILE["vita_utile_ore"])
+        self.maintenance_spin.setValue(DEFAULT_PROFILE["manutenzione_oraria"])
+        self.waste_spin.setValue(DEFAULT_PROFILE["percentuale_scarti"])
+        self.markup_spin.setValue(DEFAULT_PROFILE["ricarico_percentuale"])
         self.name_edit.setFocus()
 
     def _choose_company_logo(self):
@@ -1169,6 +1272,12 @@ class SettingsDialog(QDialog):
             "costo_materiale": self.material_spin.value(),
             "costo_progettazione": self.design_spin.value(),
             "consumo_pc_w": self.pc_spin.value(),
+            "prezzo_stampante": self.printer_price_spin.value(),
+            "vita_utile_ore": self.printer_life_spin.value(),
+            "manutenzione_oraria": self.maintenance_spin.value(),
+            "percentuale_scarti": self.waste_spin.value(),
+            "costo_manodopera": self.labor_spin.value(),
+            "ricarico_percentuale": self.markup_spin.value(),
         }
         path = save_profile(d)
         save_company(self.company_edit.text(), self.company_logo_src)
