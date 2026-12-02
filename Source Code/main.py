@@ -27,6 +27,8 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
+from calcolo_preventivo import calcola_preventivo
+
 try:
     from PyQt6.QtWidgets import (
         QApplication, QWidget, QLabel, QLineEdit, QTextEdit, QPushButton,
@@ -34,9 +36,12 @@ try:
         QSpinBox, QComboBox, QDialog, QDoubleSpinBox, QListWidget,
         QDialogButtonBox, QGroupBox, QCheckBox, QScrollArea, QFrame,
         QSizePolicy, QStackedWidget, QSplashScreen, QMenuBar, QMenu,
+        QToolButton, QSplitter, QGraphicsOpacityEffect,
     )
-    from PyQt6.QtGui import QFont, QPixmap, QIcon, QDesktopServices, QAction, QPainter, QColor
-    from PyQt6.QtCore import Qt, QUrl, QThread
+    from PyQt6.QtGui import (QFont, QPixmap, QIcon, QDesktopServices, QAction,
+                             QPainter, QColor, QImage, QPen)
+    from PyQt6.QtCore import (Qt, QUrl, QThread, QPropertyAnimation,
+                              QEasingCurve, QAbstractAnimation, QLineF, QPointF)
 except Exception as e:
     raise RuntimeError(
         "PyQt6 is required to run this application. Install with: pip install PyQt6"
@@ -188,28 +193,30 @@ FALLBACK_LANG = {"en": {"_name": "English", "header": APP_NAME}}
 # Icona tick per i checkbox (niente riempimento verde)
 # ----------------------------------------------------------------------
 def get_tick_icon_path() -> str:
-    """Ritorna il percorso di un tick bianco su trasparente per il QSS.
+    """Disegna con Qt un tick bianco 16x16 per l'indicatore QCheckBox.
 
-    Cerca tick.png / check.png accanto allo script, altrimenti lo genera
-    con Pillow in APP_DIR/tick.png. Ritorna "" se non disponibile.
+    Il vecchio tick.png (verde) presente nella cartella dati veniva ridimensionato
+    dal QSS sopra l'indicatore, creando un glitch: qui lo rigeneriamo sempre,
+    con colore e proporzioni corretti, in un file dedicato.
     """
-    for cand in (BASE_DIR / "tick.png", BASE_DIR / "check.png"):
-        if cand.is_file():
-            return cand.as_posix()
-    dest = APP_DIR / "tick.png"
-    if dest.is_file():
-        return dest.as_posix()
-    if _PIL_OK:
-        try:
-            size = 48
-            img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-            dr = ImageDraw.Draw(img)
-            dr.line([(13, 25), (22, 34), (36, 15)], fill=(255, 255, 255, 255),
-                    width=7, joint="curve")
-            img.save(dest)
+    dest = APP_DIR / "tick_white.png"
+    try:
+        img = QImage(16, 16, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(img)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor("#ffffff"))
+        pen.setWidthF(2.0)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.drawLine(QLineF(QPointF(3.0, 8.5), QPointF(6.5, 12.0)))
+        painter.drawLine(QLineF(QPointF(6.5, 12.0), QPointF(13.0, 4.5)))
+        painter.end()
+        if img.save(str(dest), "PNG"):
             return dest.as_posix()
-        except Exception:
-            pass
+    except Exception:
+        pass
     return ""
 
 
@@ -221,186 +228,224 @@ _TICK_QSS = f'\nQCheckBox::indicator:checked {{ image: url("{TICK_PATH}"); }}' i
 # Stylesheet (compatto per schermi 720p, look moderno)
 # ----------------------------------------------------------------------
 STYLE = """
+/* ── Fondazione ─────────────────────────────────────────────────────── */
 QWidget {
-    background-color: #0f1420;
-    color: #e9edf4;
-    font-family: 'Segoe UI', 'Helvetica Neue', sans-serif;
+    background-color: #0d1423;
+    color: #e7edf9;
+    font-family: 'Inter', 'Helvetica Neue', 'Segoe UI', Arial, sans-serif;
     font-size: 10pt;
 }
-QLabel#brandTitle {
-    color: #ffffff;
-    font-size: 17pt;
-    font-weight: 800;
-    letter-spacing: 0.4px;
+QWidget#appRoot {
+    background-color: #0d1423;
 }
-QLabel#subheader {
-    color: #7fd0ff;
-    font-size: 9pt;
-    font-weight: 500;
+QLabel#brandTitle { color: #f6f9ff; font-size: 20pt; font-weight: 800; }
+QLabel#subheader { color: #7fb0ff; font-size: 9pt; font-weight: 500; }
+QFrame#accentLine { background: #5b9dff; border: none; border-radius: 2px; }
+QLabel#eyebrow { color: #7fb0ff; font-size: 8pt; font-weight: 700; }
+QLabel#footer { color: #5f6d87; font-size: 8pt; }
+QLabel#hint { color: #8493ae; font-size: 8.5pt; font-style: italic; }
+QLabel#collapsibleTitle { color: #cfe0ff; font-size: 9pt; font-weight: 700; }
+QLabel#resultTitle { color: #eaf2ff; font-size: 10pt; font-weight: 800; }
+QLabel#resultCompany { color: #7fb0ff; font-size: 8.5pt; }
+QLabel#totalCaption { color: #8493ae; font-size: 8pt; font-weight: 700; }
+QLabel#totalBadge { color: #ffffff; font-size: 25pt; font-weight: 800; }
+
+/* ── Pannello risultato ─────────────────────────────────────────────── */
+QFrame#resultCard {
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
+    border-top: 2px solid #5b9dff;
+    border-radius: 14px;
+    padding: 12px 14px 10px 14px;
 }
-QLabel#footer { color: #5f6a80; font-size: 8pt; }
-QLabel#hint { color: #8b96ad; font-size: 8.5pt; font-style: italic; }
-QLabel#totalBadge {
-    color: #ffffff;
-    font-size: 11pt;
-    font-weight: 700;
+QTextEdit, QTextEdit#receipt {
+    background-color: #0d1423;
+    border: 1px solid #2c3a55;
+    border-radius: 9px;
+    color: #c9d6ec;
+    font-family: 'Menlo', 'Consolas', monospace;
+    font-size: 8pt;
+    padding: 10px;
+    selection-background-color: #264f8c;
 }
+
+/* ── Sezioni ────────────────────────────────────────────────────────── */
 QGroupBox {
-    background-color: #161c2b;
-    border: 1px solid #2a3348;
-    border-radius: 12px;
+    background-color: #0d1423;
+    border: 1px solid #2c3a55;
+    border-radius: 14px;
     margin-top: 16px;
     padding: 13px 12px 11px 12px;
     font-weight: 700;
     font-size: 10pt;
-    color: #8fc3f7;
+    color: #9fc4ff;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
     left: 12px;
     padding: 2px 9px;
-    background-color: #22304a;
-    border: 1px solid #354664;
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
     border-radius: 6px;
-    color: #a8d4ff;
+    color: #9fc4ff;
 }
+QGroupBox#collapsibleGroup {
+    margin-top: 0px;
+    padding: 10px 12px 12px 12px;
+}
+QToolButton#collapseButton {
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
+    border-radius: 6px;
+    color: #8fbcff;
+    font-size: 11pt;
+    padding: 0px;
+    min-width: 20px;
+    min-height: 20px;
+}
+QToolButton#collapseButton:hover { background-color: #0d1423; border-color: #5b9dff; }
+QToolButton#profileButton {
+    background-color: #0d1524;
+    border: 1px solid #3a4d70;
+    border-radius: 8px;
+    color: #eaf2ff;
+    font-weight: 600;
+    padding: 6px 10px;
+    text-align: left;
+}
+QToolButton#profileButton:hover { background-color: #0d1423; border-color: #5b9dff; }
+QToolButton#aboutButton {
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
+    border-radius: 9px;
+    color: #8fbcff;
+    font-weight: 700;
+    font-size: 12pt;
+    padding: 0px;
+}
+QToolButton#aboutButton:hover { background-color: #0d1423; }
+QPushButton#aboutButton, QToolButton#aboutButton {
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
+    border-radius: 9px;
+    color: #8fbcff;
+    font-weight: 700;
+    font-size: 12pt;
+    padding: 0px;
+}
+
+/* ── Menu ───────────────────────────────────────────────────────────── */
+QMenu {
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
+    border-radius: 8px;
+    padding: 5px;
+    color: #e7edf9;
+}
+QMenu::item { padding: 6px 24px 6px 10px; border-radius: 5px; }
+QMenu::item:selected { background-color: #2f6fd6; color: #ffffff; }
+QMenu::item:checked { color: #9fc4ff; font-weight: 700; }
+
+/* ── Campi ──────────────────────────────────────────────────────────── */
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
-    background-color: #1b2233;
-    border: 1px solid #323c52;
-    border-radius: 7px;
-    padding: 6px 9px;
+    background-color: #0d1423;
+    border: 1px solid #344563;
+    border-radius: 8px;
+    padding: 7px 10px;
+    color: #eef3fc;
     selection-background-color: #2f6fd6;
-    color: #f1f4f9;
     min-height: 20px;
 }
 QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover {
-    border: 1px solid #4a5872;
-    background-color: #202844;
+    background-color: #0d1423;
+    border-color: #3a4a68;
 }
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
-    border: 1.5px solid #4fa8f7;
-    background-color: #212a3d;
+    background-color: #0d1423;
+    border: 1px solid #5b9dff;
 }
-QLineEdit:disabled { color: #6b7590; background-color: #151b2a; }
-QComboBox::drop-down { border: none; width: 26px; }
+QLineEdit:disabled { color: #5f6d87; background-color: #0d1423; }
+QComboBox::drop-down { border: none; width: 24px; }
 QComboBox QAbstractItemView {
-    background-color: #1b2233;
-    border: 1px solid #3a4560;
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
     selection-background-color: #2f6fd6;
     outline: none;
     padding: 4px;
 }
-QCheckBox { spacing: 9px; font-size: 10pt; }
+QCheckBox { spacing: 8px; font-size: 9.5pt; color: #dbe6f8; }
 QCheckBox::indicator {
     width: 18px; height: 18px;
-    border: 1.5px solid #46536e;
+    border: 1px solid #3a4d70;
     border-radius: 5px;
-    background-color: #1b2233;
+    background-color: #0d1423;
 }
-QCheckBox::indicator:hover { border: 1.5px solid #4fa8f7; }
-QCheckBox::indicator:checked {
-    background-color: #2f6fd6;
-    border-color: #2f6fd6;
-}
-QCheckBox::indicator:checked:hover { background-color: #3f81ea; border-color: #3f81ea; }
+QCheckBox::indicator:hover { border-color: #5b9dff; }
+QCheckBox::indicator:checked { background-color: #4f92f0; border-color: #74adff; }
 """ + _TICK_QSS + """
+/* ── Pulsanti ───────────────────────────────────────────────────────── */
 QPushButton {
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #26314a, stop:1 #1f2740);
-    border: 1px solid #3a4666;
+    background-color: #0d1423;
+    border: 1px solid #3a4d70;
     border-radius: 9px;
-    padding: 8px 14px;
+    padding: 8px 13px;
+    color: #dbe6f8;
     font-weight: 600;
-    font-size: 10pt;
-    color: #eef2f8;
-    min-height: 22px;
+    font-size: 9.5pt;
+    letter-spacing: 0.4px;
+    min-height: 20px;
 }
-QPushButton:hover { background-color: #2e3a58; border-color: #4c5d85; }
-QPushButton:pressed { background-color: #1a2236; }
+QPushButton:hover { background-color: #0d1423; border-color: #3c547f; }
+QPushButton:pressed { background-color: #0d1423; }
 QPushButton#primary {
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #27b56d, stop:1 #1d9457);
-    border: 1px solid #35cf82;
+    background-color: #4f92f0;
+    border: 1px solid #74adff;
     color: #ffffff;
+    font-weight: 700;
 }
-QPushButton#primary:hover { background-color: #27bd74; }
-QPushButton#primary:pressed { background-color: #167a44; }
+QPushButton#primary:hover { background-color: #5b9dff; }
+QPushButton#primary:pressed { background-color: #3976c8; }
 QPushButton#accent {
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #3a7be0, stop:1 #2c63bd);
-    border: 1px solid #4a8ef2;
-    color: #ffffff;
+    background-color: #0d1423;
+    border: 1px solid #34507d;
+    color: #a8caff;
 }
-QPushButton#accent:hover { background-color: #4a8aea; }
-QPushButton#accent:pressed { background-color: #2659ac; }
-QPushButton#danger { background-color: #8f3a38; border: 1px solid #b5504e; color: #ffffff; }
-QPushButton#danger:hover { background-color: #ac4643; }
+QPushButton#accent:hover { background-color: #0d1423; border-color: #5b9dff; }
+QPushButton#danger { background-color: #7a2f3b; border: 1px solid #a84456; color: #ffffff; }
 QPushButton#ghost {
     background-color: transparent;
-    border: 1px dashed #3d4a66;
-    color: #9fb0cc;
-    font-weight: 600;
+    border: 1px solid #263149;
+    color: #8493ae;
 }
-QPushButton#ghost:hover {
-    background-color: #1b2233;
-    border: 1px dashed #4fa8f7;
-    color: #cfe6ff;
-}
-QTextEdit {
-    background-color: #0a0e17;
-    border: 1px solid #2a3348;
-    border-radius: 12px;
-    padding: 12px;
-    color: #cdf3dd;
-    selection-background-color: #1d9457;
-}
+QPushButton#ghost:hover { background-color: #0d1423; border-color: #3c547f; color: #cfe0ff; }
+
+/* ── Liste, scroll, splitter, dialoghi ─────────────────────────────── */
 QListWidget {
-    background-color: #1b2233;
-    border: 1px solid #323c52;
-    border-radius: 8px;
+    background-color: #0d1423;
+    border: 1px solid #344563;
+    border-radius: 9px;
     padding: 4px;
 }
-QListWidget::item {
-    padding: 6px 8px;
-    border-radius: 6px;
-}
-QListWidget::item:selected {
-    background-color: #2f6fd6;
-    color: #ffffff;
-}
-QListWidget::item:hover:!selected {
-    background-color: #22304a;
-}
+QListWidget::item { padding: 6px 8px; border-radius: 6px; color: #dbe6f8; }
+QListWidget::item:selected { background-color: #264f8c; color: #ffffff; }
+QListWidget::item:hover:!selected { background-color: #0d1423; }
 QScrollArea { border: none; background: transparent; }
-QScrollBar:vertical {
-    background: transparent;
-    width: 10px;
-    margin: 2px;
-}
-QScrollBar::handle:vertical {
-    background: #2e3a55;
-    border-radius: 5px;
-    min-height: 30px;
-}
+QSplitter::handle { background: transparent; }
+QSplitter::handle:hover { background: #2a3956; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #2e3a55; border-radius: 5px; min-height: 30px; }
 QScrollBar::handle:vertical:hover { background: #3d4f78; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-QScrollBar:horizontal {
-    background: transparent;
-    height: 10px;
-    margin: 2px;
-}
-QScrollBar::handle:horizontal {
-    background: #2e3a55;
-    border-radius: 5px;
-    min-width: 30px;
-}
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #2e3a55; border-radius: 5px; min-width: 30px; }
 QScrollBar::handle:horizontal:hover { background: #3d4f78; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
-QDialog { background-color: #0f1420; }
-QMessageBox { background-color: #161c2b; }
-QMessageBox QLabel { color: #e9edf4; font-size: 10pt; }
+QDialog { background-color: #0d1423; }
+QMessageBox { background-color: #0d1423; }
+QMessageBox QLabel { color: #e7edf9; font-size: 10pt; }
 QMessageBox QPushButton { min-width: 80px; }
 """
+
 
 
 # ----------------------------------------------------------------------
@@ -743,7 +788,7 @@ class FirstRunWizard(QDialog):
         i1.setWordWrap(True)
         i1.setAlignment(Qt.AlignmentFlag.AlignCenter)
         l1.addWidget(i1)
-        self.btn_github = QPushButton("🌐  " + tr("wiz_github"))
+        self.btn_github = QPushButton(tr("wiz_github"))
         self.btn_github.setObjectName("ghost")
         self.btn_github.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl(GITHUB_URL))
@@ -1319,6 +1364,7 @@ class SettingsDialog(QDialog):
 class PriceCalculator(QWidget):
     def __init__(self):
         super().__init__()
+        self.setObjectName("appRoot")
         self.languages = load_languages()
         cfg = load_config()
         self.lang_code = cfg.get("language", "en")
@@ -1326,6 +1372,7 @@ class PriceCalculator(QWidget):
             self.lang_code = "en" if "en" in self.languages else next(iter(self.languages))
         self.last_receipt = None
         self.last_calc = None
+        self._sections = {}
         self._build_ui()
         self._reload_profiles()
         self._retranslate()
@@ -1337,7 +1384,7 @@ class PriceCalculator(QWidget):
         try:
             avail = self.screen().availableGeometry() if self.screen() else None
             if avail is not None:
-                self.resize(min(880, avail.width() - 40),
+                self.resize(min(1200, avail.width() - 60),
                             min(860, avail.height() - 60))
             else:
                 self.resize(860, 820)
@@ -1350,6 +1397,143 @@ class PriceCalculator(QWidget):
         if key in lang:
             return lang[key]
         return self.languages.get("en", {}).get(key, key)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, "_entrance_done", False):
+            return
+        self._entrance_done = True
+        anim = QPropertyAnimation(self.accent_line, b"minimumWidth")
+        anim.setStartValue(0)
+        anim.setEndValue(42)
+        anim.setDuration(420)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.start()
+        self._entrance_anim = anim  # keep a reference
+
+    def resizeEvent(self, event):
+        """Larga: modulo a sinistra e risultato a destra. Stretta: impilati."""
+        super().resizeEvent(event)
+        splitter = getattr(self, "splitter", None)
+        if splitter is None:
+            return
+        want = (Qt.Orientation.Vertical if self.width() < 980
+                else Qt.Orientation.Horizontal)
+        if splitter.orientation() != want:
+            splitter.setOrientation(want)
+            splitter.setStretchFactor(0, 3)
+            splitter.setStretchFactor(1, 2)
+
+    # ------------------------------------------------------------------
+    def _collapsible_group(self, key: str):
+        """QGroupBox con intestazione cliccabile per mostrare/nascondere il contenuto.
+
+        Il chiamante aggiunge i propri widget a ``content`` (non al group box),
+        così da poterli collassare tutti insieme. Lo stato viene memorizzato in
+        ``self._sections`` e sincronizzato con ``_set_section_title()``.
+        """
+        group = QGroupBox()
+        group.setObjectName("collapsibleGroup")
+        outer = QVBoxLayout(group)
+        outer.setContentsMargins(10, 6, 10, 8)
+        outer.setSpacing(4)
+
+        header = QHBoxLayout()
+        header.setSpacing(6)
+        button = QToolButton()
+        button.setObjectName("collapseButton")
+        button.setText("▾")
+        button.setFixedSize(22, 22)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        title = QLabel()
+        title.setObjectName("collapsibleTitle")
+        header.addWidget(button)
+        header.addWidget(title, 1)
+        outer.addLayout(header)
+
+        content = QWidget()
+        content.setObjectName("collapsibleContent")
+        outer.addWidget(content)
+
+        section = {"group": group, "button": button, "title": title,
+                   "content": content, "collapsed": False}
+
+        anim = QPropertyAnimation(content, b"maximumHeight")
+        anim.setDuration(170)
+        anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
+
+        def toggle():
+            if anim.state() == QAbstractAnimation.State.Running:
+                anim.stop()
+                content.setMaximumHeight(16777215)
+            collapsed = not section["collapsed"]
+            section["collapsed"] = collapsed
+            button.setText("▸" if collapsed else "▾")
+            if collapsed:
+                anim.setStartValue(max(content.height(), 1))
+                anim.setEndValue(0)
+            else:
+                content.setVisible(True)
+                content.setMaximumHeight(0)
+                anim.setStartValue(0)
+                anim.setEndValue(max(content.sizeHint().height(), 1))
+            anim.start()
+
+        def on_anim_finished():
+            if section["collapsed"]:
+                content.setVisible(False)
+            else:
+                content.setMaximumHeight(16777215)
+
+        anim.finished.connect(on_anim_finished)
+        section["animation"] = anim
+        button.clicked.connect(toggle)
+        self._sections[key] = section
+        return group, content
+
+    def _set_section_title(self, key: str, text: str):
+        section = self._sections.get(key)
+        if section is not None:
+            section["title"].setText(text.upper())
+            section["button"].setToolTip(text)
+
+    def _sync_extras(self):
+        """Mostra il placeholder quando non ci sono oggetti extra."""
+        self.extras_empty.setText(self.tr_("extras_empty"))
+        self.extras_stack.setCurrentIndex(1 if self.extra_items else 0)
+
+    def _update_total_badge(self):
+        """Sincronizza il pannello risultato con l'ultimo calcolo."""
+        c = self.last_calc
+        splitter = getattr(self, "splitter", None)
+        if splitter is not None:
+            splitter.setStretchFactor(1, 2 if c else 1)
+        if not c:
+            self.total_badge.setText("—")
+            self.per_piece_badge.setText("")
+            self.receipt.setPlaceholderText(self.tr_("no_calc_hint"))
+            return
+        self.total_badge.setText(c["total_str"])
+        self.per_piece_badge.setText(
+            f"{self.tr_('r_per_piece')}: {euro(c['per_piece'])}"
+            if c["n_objects"] > 1 else ""
+        )
+        self.receipt.setPlaceholderText("")
+        self._pulse_total()
+
+    def _pulse_total(self):
+        """Breve fade-in del totale quando arriva un nuovo calcolo."""
+        if not hasattr(self, "_badge_effect"):
+            self._badge_effect = QGraphicsOpacityEffect(self.total_badge)
+            self.total_badge.setGraphicsEffect(self._badge_effect)
+            anim = QPropertyAnimation(self._badge_effect, b"opacity")
+            anim.setDuration(380)
+            anim.setEasingCurve(QEasingCurve.Type.OutQuad)
+            self._badge_anim = anim
+        self._badge_anim.stop()
+        self._badge_anim.setStartValue(0.35)
+        self._badge_anim.setEndValue(1.0)
+        self._badge_anim.start()
 
     # ------------------------------------------------------------------
     def _build_ui(self):
@@ -1380,15 +1564,27 @@ class PriceCalculator(QWidget):
         self.subheader = QLabel()
         self.subheader.setObjectName("subheader")
         title_col.addWidget(self.subheader)
+        accent = QFrame()
+        accent.setObjectName("accentLine")
+        accent.setFixedHeight(3)
+        accent.setMaximumWidth(42)
+        accent.setMinimumWidth(0)
+        self.accent_line = accent
+        title_col.addWidget(accent)
         brand_row.addLayout(title_col, 1)
         outer.addLayout(brand_row)
+        outer.setAlignment(brand_row, Qt.AlignmentFlag.AlignLeft)
 
-        # ---- area scrollabile con tutto il contenuto
+        # ---- due pannelli: modulo scrollabile + risultato (orientamento responsive)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        outer.addWidget(scroll, 1)
+        scroll.setMinimumWidth(280)
+        self.splitter.addWidget(scroll)
 
         content = QWidget()
         scroll.setWidget(content)
@@ -1398,16 +1594,21 @@ class PriceCalculator(QWidget):
         self.main_layout = main_layout
 
         # ---- riga profilo + lingua + impostazioni
-        self.box_printer = QGroupBox()
-        riga = QHBoxLayout(self.box_printer)
+        self.box_printer, printer_content = self._collapsible_group("printer")
+        riga = QHBoxLayout(printer_content)
         riga.setSpacing(8)
         self.lbl_profile = QLabel()
         riga.addWidget(self.lbl_profile)
-        self.profile_combo = QComboBox()
-        self.profile_combo.setMinimumWidth(140)
-        self.profile_combo.setSizePolicy(QSizePolicy.Policy.Expanding,
-                                         QSizePolicy.Policy.Fixed)
-        riga.addWidget(self.profile_combo, 1)
+        self.profile_btn = QToolButton()
+        self.profile_btn.setObjectName("profileButton")
+        self.profile_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.profile_btn.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                       QSizePolicy.Policy.Fixed)
+        self.profile_btn.setMinimumWidth(140)
+        self.profile_menu = QMenu(self)
+        self.profile_btn.setMenu(self.profile_menu)
+        self.profile_menu.triggered.connect(self._on_profile_selected)
+        riga.addWidget(self.profile_btn, 1)
 
         self.lbl_language = QLabel()
         riga.addWidget(self.lbl_language)
@@ -1426,8 +1627,8 @@ class PriceCalculator(QWidget):
         main_layout.addWidget(self.box_printer)
 
         # ---- dati di stampa
-        self.box_data = QGroupBox()
-        grid = QGridLayout(self.box_data)
+        self.box_data, data_content = self._collapsible_group("data")
+        grid = QGridLayout(data_content)
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(8)
 
@@ -1463,6 +1664,13 @@ class PriceCalculator(QWidget):
         self.prog_edit.setFixedWidth(100)
         grid.addWidget(self.prog_edit, 2, 3)
 
+        # Ore di manodopera (una tantum per ordine, tariffa dal profilo)
+        self.lbl_labor = QLabel()
+        grid.addWidget(self.lbl_labor, 3, 0)
+        self.labor_edit = QLineEdit("0")
+        self.labor_edit.setFixedWidth(100)
+        grid.addWidget(self.labor_edit, 3, 1)
+
         # Riga multi-oggetto (visibile solo in modalita' multi)
         self.multi_widget = QWidget()
         multi_grid = QGridLayout(self.multi_widget)
@@ -1485,23 +1693,30 @@ class PriceCalculator(QWidget):
         self.objects_spin.setValue(1)
         self.objects_spin.setFixedWidth(100)
         multi_grid.addWidget(self.objects_spin, 0, 3)
-        grid.addWidget(self.multi_widget, 3, 0, 1, 4)
+        grid.addWidget(self.multi_widget, 4, 0, 1, 4)
 
         self.multi_hint = QLabel()
         self.multi_hint.setObjectName("hint")
         self.multi_hint.setWordWrap(True)
-        grid.addWidget(self.multi_hint, 4, 0, 1, 4)
+        grid.addWidget(self.multi_hint, 5, 0, 1, 4)
         grid.setColumnStretch(4, 1)
         main_layout.addWidget(self.box_data)
 
         # ---- oggetti extra
-        self.box_extras = QGroupBox()
-        extras_layout = QVBoxLayout(self.box_extras)
+        self.box_extras, extras_content = self._collapsible_group("extras")
+        extras_layout = QVBoxLayout(extras_content)
         extras_layout.setSpacing(6)
 
+        self.extras_stack = QStackedWidget()
+        self.extras_empty = QLabel()
+        self.extras_empty.setObjectName("hint")
+        self.extras_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.extras_empty.setWordWrap(True)
+        self.extras_stack.addWidget(self.extras_empty)
         self.extras_list = QListWidget()
-        self.extras_list.setMaximumHeight(84)
-        extras_layout.addWidget(self.extras_list)
+        self.extras_stack.addWidget(self.extras_list)
+        self.extras_stack.setFixedHeight(72)
+        extras_layout.addWidget(self.extras_stack)
 
         extras_form = QHBoxLayout()
         extras_form.setSpacing(6)
@@ -1523,19 +1738,23 @@ class PriceCalculator(QWidget):
         main_layout.addWidget(self.box_extras)
         self.extra_items = []
 
-        # ---- checkbox opzioni
+        # ---- checkbox opzioni: spazio uguale per evitare sovrapposizioni
         chk_layout = QHBoxLayout()
+        chk_layout.setSpacing(20)
         self.chk_design = QCheckBox()
         self.chk_design.setChecked(True)
         self.chk_design.toggled.connect(
             lambda on: self.prog_edit.setEnabled(on)
         )
-        chk_layout.addWidget(self.chk_design)
+        self.chk_design.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                      QSizePolicy.Policy.Fixed)
+        chk_layout.addWidget(self.chk_design, 1)
 
         self.chk_round = QCheckBox()
         self.chk_round.setChecked(True)
-        chk_layout.addWidget(self.chk_round)
-        chk_layout.addStretch()
+        self.chk_round.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                     QSizePolicy.Policy.Fixed)
+        chk_layout.addWidget(self.chk_round, 1)
         main_layout.addLayout(chk_layout)
 
         # ---- pulsanti azione
@@ -1563,12 +1782,50 @@ class PriceCalculator(QWidget):
         btn_layout.addWidget(self.export_word_btn)
         main_layout.addLayout(btn_layout)
 
-        # ---- scontrino
+        # ---- pannello risultato: secondo pannello dello splitter
+        self.result_card = QFrame()
+        self.result_card.setObjectName("resultCard")
+        result_layout = QVBoxLayout(self.result_card)
+        result_layout.setContentsMargins(12, 10, 12, 10)
+        result_layout.setSpacing(5)
+
+        result_header = QHBoxLayout()
+        title_col = QVBoxLayout()
+        title_col.setSpacing(1)
+        self.result_title = QLabel()
+        self.result_title.setObjectName("resultTitle")
+        self.result_company = QLabel()
+        self.result_company.setObjectName("resultCompany")
+        title_col.addWidget(self.result_title)
+        title_col.addWidget(self.result_company)
+        result_header.addLayout(title_col)
+        result_header.addStretch()
+
+        self.total_caption = QLabel()
+        self.total_caption.setObjectName("totalCaption")
+        result_header.addWidget(self.total_caption)
+        self.total_badge = QLabel()
+        self.total_badge.setObjectName("totalBadge")
+        result_header.addWidget(self.total_badge)
+        result_layout.addLayout(result_header)
+
+        self.per_piece_badge = QLabel()
+        self.per_piece_badge.setObjectName("hint")
+        self.per_piece_badge.setAlignment(Qt.AlignmentFlag.AlignRight)
+        result_layout.addWidget(self.per_piece_badge)
+
         self.receipt = QTextEdit()
+        self.receipt.setObjectName("receipt")
         self.receipt.setReadOnly(True)
-        self.receipt.setFont(QFont("Consolas", 10))
-        self.receipt.setMinimumHeight(80)
-        main_layout.addWidget(self.receipt, 1)
+        self.receipt.setFont(QFont("Menlo" if sys.platform == "darwin" else "Consolas", 8))
+        self.receipt.setMinimumHeight(40)
+        result_layout.addWidget(self.receipt, 1)
+
+        self.result_card.setMinimumHeight(110)
+        self.splitter.addWidget(self.result_card)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 2)
+        outer.addWidget(self.splitter, 1)
 
         self.footer = QLabel()
         self.footer.setObjectName("footer")
@@ -1576,7 +1833,8 @@ class PriceCalculator(QWidget):
         self.footer.setWordWrap(True)
         footer_row = QHBoxLayout()
         footer_row.setSpacing(8)
-        self.btn_about = QPushButton("ⓘ")
+        self.btn_about = QPushButton("?")
+        self.btn_about.setObjectName("aboutButton")
         self.btn_about.setFixedSize(30, 26)
         self.btn_about.setToolTip(self.tr_("about_title"))
         self.btn_about.clicked.connect(self._open_about)
@@ -1631,11 +1889,11 @@ class PriceCalculator(QWidget):
         self.setWindowTitle(APP_NAME)
         self.header.setText(APP_NAME)
         self.subheader.setText(tr("subheader"))
-        self.box_printer.setTitle(tr("group_printer"))
+        self._set_section_title("printer", tr("group_printer"))
         self.lbl_profile.setText(tr("profile"))
         self.lbl_language.setText(tr("language"))
-        self.btn_settings.setText("⚙️  " + tr("settings"))
-        self.box_data.setTitle(tr("group_data"))
+        self.btn_settings.setText(tr("settings").upper())
+        self._set_section_title("data", tr("group_data"))
         self.lbl_mode.setText(tr("mode_label"))
         # mode combo (ricostruita per tradurre le voci)
         self.mode_combo.blockSignals(True)
@@ -1650,22 +1908,28 @@ class PriceCalculator(QWidget):
         self.lbl_minutes.setText(tr("minutes"))
         self.lbl_grams.setText(tr("grams"))
         self.lbl_design.setText(tr("design_hours"))
+        self.lbl_labor.setText(tr("labor_hours"))
         self.lbl_prints.setText(tr("num_prints"))
         self.lbl_objects.setText(tr("total_objects"))
         self.multi_hint.setText(tr("multi_hint"))
-        self.box_extras.setTitle(tr("group_extras"))
+        self._set_section_title("extras", tr("group_extras"))
         self.extra_name_edit.setPlaceholderText(tr("extra_name_placeholder"))
         self.extra_price_edit.setPlaceholderText(tr("extra_price_placeholder"))
-        self.btn_add_extra.setText("➕  " + tr("add_extra"))
-        self.btn_remove_extra.setText("🗑️  " + tr("remove_extra"))
+        self.btn_add_extra.setText(tr("add_extra").upper())
+        self.btn_remove_extra.setText(tr("remove_extra").upper())
+        self._sync_extras()
         self.chk_design.setText(tr("chk_design"))
         self.chk_round.setText(tr("chk_round"))
-        self.calc_btn.setText("🧮  " + tr("calc"))
-        self.export_btn.setText("📄  " + tr("export_pdf"))
-        self.export_word_btn.setText("📝  " + tr("export_word"))
+        self.calc_btn.setText(tr("calc").upper())
+        self.export_btn.setText(tr("export_pdf").upper())
+        self.export_word_btn.setText(tr("export_word").upper())
+        self.result_title.setText(tr("result_title"))
+        self.result_company.setText(company_name() or APP_NAME)
+        self.total_caption.setText(tr("r_total"))
         self.footer.setText(tr("footer"))
         self.about_action.setText(tr("about_title"))
         self.btn_about.setToolTip(tr("about_title"))
+        self._update_total_badge()
         self._on_mode_changed(self.mode_combo.currentIndex())
 
     def _change_language(self):
@@ -1679,19 +1943,40 @@ class PriceCalculator(QWidget):
         self._retranslate()
 
     # ------------------------------------------------------------------
+    def _on_profile_selected(self, action):
+        """Selezione esclusiva nel menu a tendina del profilo."""
+        for a in self.profile_menu.actions():
+            a.setChecked(a is action)
+        self.profile_btn.setText(f"{action.text()}  ▾")
+
+    def _current_profile_name(self) -> str:
+        """Nome del profilo attivo (voce spuntata nel menu)."""
+        for action in self.profile_menu.actions():
+            if action.isChecked():
+                return action.text()
+        profiles = getattr(self, "profiles", None)
+        if profiles:
+            return next(iter(profiles))
+        return DEFAULT_PROFILE["nome"]
+
     def _reload_profiles(self, select: str | None = None):
-        current = select or self.profile_combo.currentText()
-        self.profile_combo.blockSignals(True)
-        self.profile_combo.clear()
+        current = select or self._current_profile_name()
+        self.profile_menu.clear()
         self.profiles = load_profiles()
         if not self.profiles:
             self.profiles = {DEFAULT_PROFILE["nome"]: dict(DEFAULT_PROFILE)}
+        chosen = None
         for nome in self.profiles:
-            self.profile_combo.addItem(nome)
-        idx = self.profile_combo.findText(current)
-        if idx >= 0:
-            self.profile_combo.setCurrentIndex(idx)
-        self.profile_combo.blockSignals(False)
+            action = QAction(nome, self.profile_menu)
+            action.setCheckable(True)
+            action.setChecked(nome == current)
+            self.profile_menu.addAction(action)
+            if nome == current:
+                chosen = action
+        if chosen is None and self.profile_menu.actions():
+            chosen = self.profile_menu.actions()[0]
+            chosen.setChecked(True)
+        self.profile_btn.setText(f"{chosen.text() if chosen else current}  ▾")
 
     def _open_settings(self):
         dlg = SettingsDialog(self.tr_, self)
@@ -1714,6 +1999,7 @@ class PriceCalculator(QWidget):
         self.extras_list.addItem(f"{nome}  —  {euro(prezzo)}")
         self.extra_name_edit.clear()
         self.extra_price_edit.clear()
+        self._sync_extras()
         self.extra_name_edit.setFocus()
 
     def _remove_extra(self):
@@ -1724,6 +2010,7 @@ class PriceCalculator(QWidget):
             return
         self.extras_list.takeItem(row)
         del self.extra_items[row]
+        self._sync_extras()
 
     # ------------------------------------------------------------------
     def _is_multi(self) -> bool:
@@ -1736,6 +2023,8 @@ class PriceCalculator(QWidget):
             minuti = float((self.minuti_edit.text() or "0").replace(",", "."))
             grammi = float((self.grammi_edit.text() or "0").replace(",", "."))
             proj_ore = float((self.prog_edit.text() or "0").replace(",", "."))
+            labor_edit = getattr(self, "labor_edit", None)
+            labor_ore = float(((labor_edit.text() if labor_edit else "0") or "0").replace(",", "."))
             if self._is_multi():
                 n_prints = int(self.prints_spin.value() or 1)
                 n_objects = int(self.objects_spin.value() or 1)
@@ -1746,63 +2035,78 @@ class PriceCalculator(QWidget):
             QMessageBox.warning(self, tr("msg_invalid_title"), tr("msg_invalid_text"))
             return
 
-        p = self.profiles.get(self.profile_combo.currentText(), DEFAULT_PROFILE)
+        p = self.profiles.get(self._current_profile_name(), DEFAULT_PROFILE)
+        dati = {
+            "grammi": grammi,
+            "ore": ore,
+            "minuti": minuti,
+            "n_stampe": n_prints,
+            "n_oggetti": n_objects,
+            "usa_progettazione": self.chk_design.isChecked(),
+            "ore_progettazione": proj_ore,
+            "ore_lavoro": labor_ore,
+            "extra": list(self.extra_items),
+            "arrotonda": self.chk_round.isChecked(),
+        }
+        res = calcola_preventivo(p, dati)
 
-        # Tempo / costi PER STAMPA
-        tempo = ore + (minuti / 60.0)
-        material_pp = p["costo_materiale"] * (grammi / 1000.0)
-        printer_kwh = (p["consumo_w"] / 1000.0) * tempo
-        energy_kwh = printer_kwh
-        energy_pp = p["costo_corrente"] * energy_kwh
-        print_pp = material_pp + energy_pp
-
-        # Costo di progettazione: una tantum per ordine
-        if self.chk_design.isChecked():
-            design_cost = p["costo_progettazione"] * proj_ore
-        else:
-            proj_ore = 0.0
-            design_cost = 0.0
-
-        # Oggetti extra: una tantum per ordine
-        extras_total = sum(item["prezzo"] for item in self.extra_items)
-
-        prints_total = print_pp * n_prints
-        grand_total = prints_total + design_cost + extras_total
-
-        if self.chk_round.isChecked():
-            rounded_total = math.ceil(grand_total)
-            diff = rounded_total - grand_total
-            # Differenza assorbita nell'energia (ripartita sulle stampe)
-            energy_pp += diff / n_prints
-            print_pp += diff / n_prints
-            prints_total += diff
-            total_shown = float(rounded_total)
-            total_str = f"{rounded_total:.0f} €"
-        else:
-            total_shown = grand_total
-            total_str = euro(grand_total)
-
-        per_piece = total_shown / n_objects
+        tempo = res["ore"]
+        energy_kwh = (p["consumo_w"] / 1000.0) * tempo
+        material_pp = res["materiale"]
+        energy_pp = res["energia"]
+        amortization_pp = res["ammortamento"]
+        maintenance_pp = res["manutenzione"]
+        scarti_pp = res["scarti"]
+        print_pp = res["costo_stampa"]
+        prints_total = res["stampe_totale"]
+        design_cost = res["progettazione"]
+        labor_cost = res["lavoro"]
+        extras_total = res["extra"]
+        scarti_amount = round(scarti_pp * n_prints, 4)
+        ricarico_amount = res["ricarico"]
+        rounding_amount = res["arrotondamento"]
+        total_shown = res["prezzo_finale"]
+        total_str = f"{round(total_shown):.0f} €" if self.chk_round.isChecked() else euro(total_shown)
+        per_piece = res["per_pezzo"]
+        proj_ore_eff = res["ore_progettazione"]
+        labor_ore_eff = res["ore_lavoro"]
 
         self.last_receipt = self._format_receipt(
-            p, n_prints, n_objects, grammi, energy_kwh, proj_ore, tempo,
+            p, n_prints, n_objects, grammi, energy_kwh, proj_ore_eff, tempo,
             material_pp, energy_pp, print_pp, prints_total, design_cost,
             per_piece, total_shown, total_str,
             show_design=self.chk_design.isChecked(),
             extra_items=list(self.extra_items), extras_total=extras_total,
+            scarti_amount=scarti_pp,
+            ricarico_amount=ricarico_amount,
+            final_total=total_shown,
+            amortization_pp=amortization_pp,
+            maintenance_pp=maintenance_pp,
+            labor_cost=labor_cost,
+            labor_ore=labor_ore_eff,
+            rounding_amount=rounding_amount,
         )
         self.receipt.setPlainText(self.last_receipt)
         self.last_calc = {
             "profile": p, "n_prints": n_prints, "n_objects": n_objects,
             "multi": self._is_multi(), "grammi": grammi,
-            "energy_kwh": energy_kwh, "proj_ore": proj_ore, "tempo": tempo,
+            "energy_kwh": energy_kwh, "proj_ore": proj_ore_eff, "tempo": tempo,
+            "labor_ore": labor_ore_eff,
             "material_pp": material_pp, "energy_pp": energy_pp,
+            "amortization_pp": amortization_pp, "maintenance_pp": maintenance_pp,
+            "scarti_pp": scarti_pp,
             "print_pp": print_pp, "prints_total": prints_total,
-            "design_cost": design_cost, "per_piece": per_piece,
+            "design_cost": design_cost, "labor_cost": labor_cost,
+            "per_piece": per_piece,
             "total": total_shown,
             "total_str": total_str, "show_design": self.chk_design.isChecked(),
             "extra_items": list(self.extra_items), "extras_total": extras_total,
+            "scarti_amount": scarti_amount,
+            "ricarico_amount": ricarico_amount,
+            "rounding_amount": rounding_amount,
+            "final_total": total_shown,
         }
+        self._update_total_badge()
 
     # ------------------------------------------------------------------
     @staticmethod
@@ -1813,7 +2117,10 @@ class PriceCalculator(QWidget):
     def _format_receipt(self, p, n_prints, n_objects, grammi, energy_kwh, proj_ore, tempo,
                         material_pp, energy_pp, print_pp, prints_total, design_cost,
                         per_piece, total, total_str,
-                        show_design: bool, extra_items=None, extras_total: float = 0.0):
+                        show_design: bool, extra_items=None, extras_total: float = 0.0,
+                        scarti_amount=0.0, ricarico_amount=0.0, final_total=0.0,
+                        amortization_pp=0.0, maintenance_pp=0.0,
+                        labor_cost=0.0, labor_ore=0.0, rounding_amount=0.0):
         tr = self.tr_
         L = 34
         top = "━" * L
@@ -1829,6 +2136,11 @@ class PriceCalculator(QWidget):
         lines.append(f"*{tr('r_costs_per_piece')}*")
         lines.append(r(f"{tr('r_material')} ({grammi:.0f} g)", euro(material_pp), row_w))
         lines.append(r(f"{tr('r_energy')} ({energy_kwh:.2f} kWh)", euro(energy_pp), row_w))
+        if amortization_pp > 0:
+            lines.append(r(tr("r_amortization"), euro(amortization_pp), row_w))
+        if maintenance_pp > 0:
+            lines.append(r(tr("r_maintenance"), euro(maintenance_pp), row_w))
+        lines.append(r(tr("r_scarti"), euro(scarti_amount), row_w))
         lines.append(r(tr("r_cost_per_print"), euro(print_pp), row_w))
         lines.append(sep)
         if n_prints > 1:
@@ -1836,12 +2148,15 @@ class PriceCalculator(QWidget):
         else:
             lines.append(r(tr("r_subtotal_total"), euro(prints_total), row_w))
         if show_design:
-            lines.append(r(f"{tr('r_design')} ({proj_ore:.1f} h)", euro(design_cost), row_w))
-        if extra_items:
-            lines.append(sep)
-            lines.append(f"*{tr('r_extras')}*")
-            for item in extra_items:
-                lines.append(r(item["nome"], euro(item["prezzo"]), row_w))
+            design_label = tr("r_design").split(" (")[0]
+            lines.append(r(f"{design_label} ({proj_ore:.1f} h)", euro(design_cost), row_w))
+        if labor_cost > 0:
+            lines.append(r(f"{tr('r_labor')} ({labor_ore:.1f} h)", euro(labor_cost), row_w))
+        for item in extra_items:
+            lines.append(r(item["nome"], euro(item["prezzo"]), row_w))
+        lines.append(r(tr("r_ricarico"), euro(ricarico_amount), row_w))
+        if rounding_amount > 0:
+            lines.append(r(tr("r_rounding"), euro(rounding_amount), row_w))
         lines.append(top)
         lines.append(f"*{tr('r_total')}: {total_str}*")
         if n_objects > 1:
@@ -1864,8 +2179,7 @@ class PriceCalculator(QWidget):
             return
         if not _REPORTLAB_OK:
             QMessageBox.critical(
-                self, tr("msg_export_err_title"),
-                "reportlab is required for PDF export. Install with: pip install reportlab"
+                self, tr("msg_export_err_title"), tr("msg_missing_reportlab")
             )
             return
 
@@ -1963,53 +2277,64 @@ class PriceCalculator(QWidget):
         cv.line(margin, y, page_w - margin, y)
         y -= 8 * mm
 
-        # ---- riepilogo lavorazione
-        cv.setFillColor(DARK)
-        cv.setFont("Helvetica-Bold", 11)
-        cv.drawString(margin, y, f"{tr('r_time')}: {c['tempo']:.2f} h    {tr('r_prints')}: {c['n_prints']}    {tr('r_objects')}: {c['n_objects']}")
-        y -= 10 * mm
+        # ---- gruppi riepilogo: Dati di stampa -> Costi di stampa -> Oggetti extra
+        def section_header(title: str):
+            nonlocal y
+            if y < margin + 20 * mm:
+                cv.showPage()
+                y = page_h - margin
+            cv.setFont("Helvetica-Bold", 11)
+            cv.setFillColor(ACCENT)
+            cv.drawString(margin, y, title)
+            y -= 7 * mm
 
-        # ---- tabella costi
-        cv.setFont("Helvetica-Bold", 11)
-        cv.setFillColor(ACCENT)
-        cv.drawString(margin, y, tr("r_costs_per_piece"))
-        y -= 7 * mm
+        def section_sep():
+            nonlocal y
+            y -= 2 * mm
+            cv.setStrokeColor(LINE)
+            cv.setLineWidth(1)
+            cv.line(margin, y, page_w - margin, y)
+            y -= 7 * mm
 
         def row(label: str, value: str, bold=False, indent=0):
             nonlocal y
+            if y < margin + 15 * mm:
+                cv.showPage()
+                y = page_h - margin
             cv.setFont("Helvetica-Bold" if bold else "Helvetica", 10)
             cv.setFillColor(DARK)
             cv.drawString(margin + indent, y, label)
             cv.drawRightString(page_w - margin, y, value)
             y -= 6.5 * mm
 
+        # 1. Dati di stampa
+        section_header(tr("group_print_data"))
+        row(tr("r_time"), f"{c['tempo']:.2f} h")
+        row(tr("r_prints"), str(c["n_prints"]))
+        row(tr("r_objects"), str(c["n_objects"]))
+        row(tr("grams_multi").rstrip(": "), f"{c['grammi']:.0f} g")
+
+        section_sep()
+
+        # 2. Costi di stampa
+        section_header(tr("group_print_costs"))
         row(f"{tr('r_material')} ({c['grammi']:.0f} g)", euro(c["material_pp"]))
         row(f"{tr('r_energy')} ({c['energy_kwh']:.2f} kWh)", euro(c["energy_pp"]))
         row(tr("r_cost_per_print"), euro(c["print_pp"]), bold=True)
-
-        y -= 2 * mm
-        cv.setStrokeColor(LINE)
-        cv.line(margin, y, page_w - margin, y)
-        y -= 7 * mm
-
         if c["n_prints"] > 1:
             row(tr("r_prints_total") + f" (x{c['n_prints']})", euro(c["prints_total"]))
         else:
             row(tr("r_subtotal_total"), euro(c["prints_total"]))
         if c["show_design"]:
             row(f"{tr('r_design')} ({c['proj_ore']:.1f} h)", euro(c["design_cost"]))
+        row(tr("r_scarti"), euro(c.get("scarti_amount", 0.0)))
+        row(tr("r_ricarico"), euro(c.get("ricarico_amount", 0.0)))
 
+        # 3. Oggetti extra
         extra_items = c.get("extra_items") or []
         if extra_items:
-            y -= 2 * mm
-            cv.setStrokeColor(LINE)
-            cv.setLineWidth(1)
-            cv.line(margin, y, page_w - margin, y)
-            y -= 7 * mm
-            cv.setFont("Helvetica-Bold", 11)
-            cv.setFillColor(ACCENT)
-            cv.drawString(margin, y, tr("r_extras"))
-            y -= 7 * mm
+            section_sep()
+            section_header(tr("r_extras"))
             for item in extra_items:
                 row(item["nome"], euro(item["prezzo"]))
 
@@ -2101,8 +2426,7 @@ class PriceCalculator(QWidget):
             return
         if not _PYDOCX_OK:
             QMessageBox.critical(
-                self, tr("msg_export_err_title"),
-                "python-docx is required for Word export. Install with: pip install python-docx"
+                self, tr("msg_export_err_title"), tr("msg_missing_docx")
             )
             return
 
@@ -2232,21 +2556,26 @@ class PriceCalculator(QWidget):
         pbdr.append(bottom)
         pPr.append(pbdr)
 
-        # ---- tempo / stampe / oggetti
-        info_p = doc.add_paragraph()
-        info_run = info_p.add_run(
-            f"{tr('r_time')}: {c['tempo']:.2f} h    {tr('r_prints')}: {c['n_prints']}    {tr('r_objects')}: {c['n_objects']}")
-        info_run.bold = True
-        info_run.font.size = Pt(11)
-        info_run.font.color.rgb = DARK
-        info_p.paragraph_format.space_after = Pt(10)
+        # ---- gruppi riepilogo: Dati di stampa -> Costi di stampa -> Oggetti extra
+        def add_section_heading(title: str):
+            p = doc.add_paragraph()
+            r = p.add_run(title)
+            r.bold = True
+            r.font.size = Pt(11)
+            r.font.color.rgb = ACCENT
+            p.paragraph_format.space_after = Pt(4)
 
-        section_p = doc.add_paragraph()
-        section_run = section_p.add_run(tr("r_costs_per_piece"))
-        section_run.bold = True
-        section_run.font.size = Pt(11)
-        section_run.font.color.rgb = ACCENT
-        section_p.paragraph_format.space_after = Pt(4)
+        def add_grey_sep():
+            p = doc.add_paragraph()
+            p.paragraph_format.space_after = Pt(8)
+            pPr_s = p._p.get_or_add_pPr()
+            pbdr_s = OxmlElement('w:pBdr')
+            top_s = OxmlElement('w:top')
+            top_s.set(qn('w:val'), 'single')
+            top_s.set(qn('w:sz'), '4')
+            top_s.set(qn('w:color'), LINE_GREY)
+            pbdr_s.append(top_s)
+            pPr_s.append(pbdr_s)
 
         def add_row_table(rows_data, top_border_after=None, accent_border_after=None):
             t = doc.add_table(rows=len(rows_data), cols=2)
@@ -2272,52 +2601,40 @@ class PriceCalculator(QWidget):
                 vp.paragraph_format.space_after = Pt(2)
             return t
 
+        # 1. Dati di stampa
+        add_section_heading(tr("group_print_data"))
         add_row_table([
+            (tr("r_time"), f"{c['tempo']:.2f} h", False),
+            (tr("r_prints"), str(c["n_prints"]), False),
+            (tr("r_objects"), str(c["n_objects"]), False),
+            (tr("grams_multi").rstrip(": "), f"{c['grammi']:.0f} g", False),
+        ])
+
+        add_grey_sep()
+
+        # 2. Costi di stampa
+        add_section_heading(tr("group_print_costs"))
+        cost_rows = [
             (f"{tr('r_material')} ({c['grammi']:.0f} g)", euro(c["material_pp"]), False),
             (f"{tr('r_energy')} ({c['energy_kwh']:.2f} kWh)", euro(c["energy_pp"]), False),
             (tr("r_cost_per_print"), euro(c["print_pp"]), True),
-        ])
-
-        sep2 = doc.add_paragraph()
-        sep2.paragraph_format.space_after = Pt(8)
-        pPr2 = sep2._p.get_or_add_pPr()
-        pbdr2 = OxmlElement('w:pBdr')
-        top2 = OxmlElement('w:top')
-        top2.set(qn('w:val'), 'single')
-        top2.set(qn('w:sz'), '4')
-        top2.set(qn('w:color'), LINE_GREY)
-        pbdr2.append(top2)
-        pPr2.append(pbdr2)
-
-        design_rows = []
-        if c["n_prints"] > 1:
-            design_rows.append((tr("r_prints_total") + f" (x{c['n_prints']})", euro(c["prints_total"]), False))
-        else:
-            design_rows.append((tr("r_subtotal_total"), euro(c["prints_total"]), False))
+            (
+                tr("r_prints_total") + f" (x{c['n_prints']})" if c["n_prints"] > 1 else tr("r_subtotal_total"),
+                euro(c["prints_total"]),
+                False,
+            ),
+        ]
         if c["show_design"]:
-            design_rows.append((f"{tr('r_design')} ({c['proj_ore']:.1f} h)", euro(c["design_cost"]), False))
-        add_row_table(design_rows)
+            cost_rows.append((f"{tr('r_design')} ({c['proj_ore']:.1f} h)", euro(c["design_cost"]), False))
+        cost_rows.append((tr("r_scarti"), euro(c.get("scarti_amount", 0.0)), False))
+        cost_rows.append((tr("r_ricarico"), euro(c.get("ricarico_amount", 0.0)), False))
+        add_row_table(cost_rows)
 
+        # 3. Oggetti extra
         extra_items = c.get("extra_items") or []
         if extra_items:
-            sep_extra = doc.add_paragraph()
-            sep_extra.paragraph_format.space_after = Pt(8)
-            pPr_e = sep_extra._p.get_or_add_pPr()
-            pbdr_e = OxmlElement('w:pBdr')
-            top_e = OxmlElement('w:top')
-            top_e.set(qn('w:val'), 'single')
-            top_e.set(qn('w:sz'), '4')
-            top_e.set(qn('w:color'), LINE_GREY)
-            pbdr_e.append(top_e)
-            pPr_e.append(pbdr_e)
-
-            extras_title_p = doc.add_paragraph()
-            extras_title_run = extras_title_p.add_run(tr("r_extras"))
-            extras_title_run.bold = True
-            extras_title_run.font.size = Pt(11)
-            extras_title_run.font.color.rgb = ACCENT
-            extras_title_p.paragraph_format.space_after = Pt(4)
-
+            add_grey_sep()
+            add_section_heading(tr("r_extras"))
             add_row_table([(item["nome"], euro(item["prezzo"]), False) for item in extra_items])
 
         sep3 = doc.add_paragraph()

@@ -1,5 +1,3 @@
-__pycache__/
-*.py[cod]
-dist/
-build/
-*.spec
+# /AI/
+AI/*
+!AI/TODO.md
