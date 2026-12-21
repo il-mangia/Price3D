@@ -1,5 +1,4 @@
-__pycache__/
-*.py[cod]
-dist/
-build/
-*.spec
+desktop/target/
+/refs/
+/*.log
+/*.bundle
