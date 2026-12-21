@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod document;
 mod model;
 use eframe::egui::*;
 use model::*;
@@ -11,13 +12,14 @@ const BG: Color32 = Color32::from_rgb(239, 244, 249);
 const WHITE: Color32 = Color32::WHITE;
 const ICE: Color32 = Color32::from_rgb(182, 207, 225);
 const CYAN: Color32 = Color32::from_rgb(73, 224, 225);
-const COLORS: [Color32; 6] = [
+const COLORS: [Color32; 7] = [
     CYAN,
     Color32::from_rgb(255, 199, 97),
     Color32::from_rgb(109, 166, 255),
     Color32::from_rgb(255, 139, 123),
     Color32::from_rgb(177, 149, 255),
     Color32::from_rgb(126, 222, 163),
+    Color32::from_rgb(255, 154, 204),
 ];
 
 fn main() -> eframe::Result<()> {
@@ -60,73 +62,18 @@ fn main() -> eframe::Result<()> {
         }),
     )
 }
-struct Doc {
-    name: String,
-    client: String,
-    raw: Vec<String>,
-}
-impl Default for Doc {
-    fn default() -> Self {
-        Self {
-            name: "Stampa personalizzata".into(),
-            client: String::new(),
-            raw: FIELDS.iter().map(|f| f.2.into()).collect(),
-        }
+fn read_file(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    if fs::metadata(path).map_err(|e| e.to_string())?.len() > 40_000_000 {
+        return Err("File oltre 40 MB".into());
     }
-}
-fn money(v: f64) -> String {
-    format!("{v:.2} €").replace('.', ",")
-}
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-impl Doc {
-    fn encode(&self) -> String {
-        format!(
-            "Price3D/2\n{}\n{}\n{}",
-            self.name,
-            self.client,
-            self.raw.join("\n")
-        )
-    }
-    fn decode(s: &str) -> Result<Self, String> {
-        let mut lines = s.lines();
-        if lines.next() != Some("Price3D/2") {
-            return Err("File Price3D non riconosciuto".into());
-        }
-        let name = lines.next().unwrap_or_default().into();
-        let client = lines.next().unwrap_or_default().into();
-        let raw: Vec<String> = lines.map(String::from).collect();
-        parse(&raw)?;
-        Ok(Self { name, client, raw })
-    }
-    fn export(&self, x: Inputs, q: &Quote) -> String {
-        format!(
-            r#"<!doctype html><html lang="it"><meta charset="utf-8"><title>Preventivo • Price3D</title>
-<style>body{{margin:8% auto;width:80%;max-width:760px;font:18px/1.6 'Segoe UI',sans-serif;color:#10273d}}header{{border-top:6px solid #0085a4;padding-top:20px;color:#007690;letter-spacing:2px}}p{{border-bottom:1px solid #dae3ef;padding:12px 0}}b{{float:right}}h2{{color:#007690}}small{{color:#526a80}}</style>
-<header>PRICE3D &nbsp; / &nbsp; PREVENTIVO DI STAMPA</header><h1>{}</h1><div>{}</div>
-<p>Quantità <b>{} pz</b></p><p>Prezzo medio per pezzo, IVA inclusa <b>{}</b></p>
-<p>Imponibile <b>{}</b></p><p>IVA {}% <b>{}</b></p><h2>Totale <b>{}</b></h2>
-<small>Importi in euro. Eventuali sconti e spese di consegna sono inclusi nel totale.</small></html>"#,
-            escape(&self.name),
-            escape(&self.client),
-            x.qty,
-            money(q.total / x.qty),
-            money(q.net),
-            x.vat.to_string().replace('.', ","),
-            money(q.tax),
-            money(q.total)
-        )
-    }
+    fs::read(path).map_err(|e| e.to_string())
 }
 struct App {
     logo: TextureHandle,
     doc: Doc,
     tab: usize,
     status: String,
-    pending: Option<Doc>,
+    pending: Option<(Doc, bool)>,
 }
 fn card(fill: Color32) -> Frame {
     Frame::none().fill(fill).rounding(16.).inner_margin(22.)
@@ -186,7 +133,7 @@ fn field(ui: &mut Ui, name: &str, unit: &str, v: &mut String, width: f32, hint: 
     });
     changed
 }
-fn save(data: String, ext: &str) -> String {
+fn save(data: impl AsRef<[u8]>, ext: &str) -> String {
     let Some(path) = rfd::FileDialog::new()
         .add_filter(ext, &[ext])
         .set_file_name(format!("Preventivo.{ext}"))
@@ -205,56 +152,134 @@ impl App {
         let col = (w - 10.) / 2.;
         card(WHITE).show(ui, |ui| {
             ui.set_width(w);
-            ui.label(txt("Dettagli del preventivo", 21., NAVY).strong());
             ui.horizontal(|ui| {
-                if field(
+                ui.label(txt("Dettagli del preventivo", 21., NAVY).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(
+                        ui,
+                        if self.doc.photo.is_some() {
+                            "Cambia immagine"
+                        } else {
+                            "+ Immagine"
+                        },
+                        false,
+                    ) {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Foto", &["jpg", "jpeg", "png", "webp"])
+                            .pick_file()
+                        {
+                            match read_file(&path).and_then(|b| Photo::new(&b)) {
+                                Ok(p) => {
+                                    self.doc.photo = Some(p);
+                                    self.status.clear();
+                                }
+                                Err(e) => self.status = e,
+                            }
+                        }
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                field(
                     ui,
                     "Progetto",
                     "",
-                    &mut self.doc.name,
+                    &mut self.doc.info[0],
                     col,
-                    "Nome del progetto",
-                ) | field(ui, "Cliente", "", &mut self.doc.client, col, "Facoltativo")
-                {
-                    self.status.clear();
-                }
+                    "Nome progetto",
+                );
+                field(ui, "Cliente", "", &mut self.doc.info[1], col, "Facoltativo");
             });
+            if let Some(photo) = &mut self.doc.photo {
+                let mut remove = false;
+                ui.horizontal(|ui| {
+                    photo.show(ui);
+                    ui.label(txt("Inclusa nel preventivo", 14., SUB));
+                    remove = button(ui, "Rimuovi", false);
+                });
+                if remove {
+                    self.doc.photo = None;
+                }
+            }
         });
         ui.add_space(6.);
         card(WHITE).show(ui,|ui|{
 ui.set_width(w);
+ui.horizontal(|ui|{for (i,label) in ["Stampe","Macchina","Extra e lavoro","Preventivo"].iter().enumerate(){if button(ui,label,self.tab==i){self.tab=i;}}});
+ui.add_space(5.);
+let d=&mut self.doc;
+match self.tab{
+0=>{
+ui.label(txt("Una riga per file o piatto. Durata in ore decimali o h:mm.",14.,SUB));
+let mut remove=None;
+let count=d.prints.len();
+for (i,row) in d.prints.iter_mut().enumerate(){
+ui.push_id(("print",i),|ui|{
 ui.horizontal(|ui|{
-for (i,g) in GROUPS.iter().enumerate(){if button(ui,g,self.tab==i){self.tab=i;}}
+ui.label(txt(format!("Stampa {:02}",i+1),17.,BLUE).strong());
+if count>1 && ui.small_button("Rimuovi").clicked(){remove=Some(i);}
 });
-ui.add_space(7.);
-ui.label(txt(["Dati per singolo pezzo","Costi della stampante","Tempi e costi accessori","Prezzo al cliente"][self.tab],20.,NAVY).strong());
-ui.label(txt(["Se stampi in serie, dividi tempo e peso del piatto per i pezzi ottenuti.","Usa il consumo medio misurato durante la stampa.","Preparazione, progetto e logistica si applicano una volta per ordine.","Il ricarico si applica al costo. Lo sconto riduce il guadagno."][self.tab],14.,SUB));
-ui.add_space(4.);
-let fields=FIELDS.iter().enumerate().filter(|(_,f)|f.3==self.tab).collect::<Vec<_>>();
-for pair in fields.chunks(2){ui.horizontal(|ui|{
-for &(i,f) in pair{if field(ui,f.0,f.1,&mut self.doc.raw[i],col,"0"){self.status.clear();}}
+for pair in [[0,1],[2,3],[4,5]]{ui.horizontal(|ui|{for j in pair{field(ui,PRINT[j].0,PRINT[j].1,&mut row[j],col,if j==0{"Nome del progetto"}else{""});}});}
+ui.separator();
+});
+}
+if let Some(i)=remove{d.prints.remove(i);}
+if count<1000 && button(ui,"+ Aggiungi stampa",false){d.prints.push(["","PLA","20","0","0","1"].map(String::from));}
+}
+1=>{
+for pair in [[0,1],[2,3],[4,5]]{ui.horizontal(|ui|{for i in pair{field(ui,SETTINGS[i].0,SETTINGS[i].1,&mut d.settings[i],col,"");}});}
+ui.label(txt("Gli scarti incidono su filamento, energia, ammortamento e manutenzione. Vita utile a zero disattiva l’ammortamento.",14.,SUB));
+}
+2=>{
+ui.label(txt("Lavoro manuale dell’intero ordine",17.,NAVY).strong());
+ui.horizontal(|ui|{for i in [7,6]{field(ui,SETTINGS[i].0,SETTINGS[i].1,&mut d.settings[i],col,"");}});
+ui.separator();
+ui.label(txt("Accessori e materiali extra",17.,NAVY).strong());
+let mut remove=None;
+for (i,row) in d.extras.iter_mut().enumerate(){
+ui.push_id(("extra",i),|ui|{
+ui.horizontal(|ui|{field(ui,EXTRA[0].0,"",&mut row[0],w-110.,"Es. calamite");if button(ui,"Rimuovi",false){remove=Some(i);}});
+ui.horizontal(|ui|{for j in [1,2]{field(ui,EXTRA[j].0,EXTRA[j].1,&mut row[j],col,"");}});ui.separator();
 });}
-ui.add_space(4.);
-ui.label(txt(["Includi i supporti una volta sola. Le ristampe incidono su materiale, energia e macchina.","Ammortamento orario = prezzo di acquisto diviso per la vita utile.","La tariffa operatore copre preparazione e finitura.","La commissione è recuperata nel prezzo prima dell’IVA."][self.tab],13.,SUB));
+if let Some(i)=remove{d.extras.remove(i);}
+if d.extras.len()<1000 && button(ui,"+ Aggiungi accessorio",false){d.extras.push(["","1","0"].map(String::from));}
+}
+_=>{
+ui.horizontal(|ui|{for i in [8,9]{field(ui,SETTINGS[i].0,SETTINGS[i].1,&mut d.settings[i],col,"");}});
+ui.label(txt("Il ricarico si applica al costo completo. Lo sconto è in euro.",14.,SUB));
+ui.separator();
+for pair in [[2,3],[4,5]]{ui.horizontal(|ui|{for i in pair{field(ui,["Emesso da","Contatti","Data","Numero preventivo"][i-2],"",&mut d.info[i],col,"Facoltativo");}});}
+field(ui,"Note e pagamento","",&mut d.info[6],w,"");
+}
+}
 });
     }
+
     fn summary(&mut self, ui: &mut Ui) {
         let w = ui.available_width() - 44.;
         card(NAVY).show(ui, |ui| {
             ui.set_width(w);
             ui.spacing_mut().item_spacing.y = 9.;
             ui.label(txt("TOTALE PREVENTIVO", 13., CYAN).strong());
-            let x = match parse(&self.doc.raw) {
+            let q = match self.doc.quote() {
                 Ok(x) => x,
                 Err(e) => {
                     ui.label(txt(e, 16., WHITE));
                     return;
                 }
             };
-            let q = x.quote();
+
             ui.label(txt(money(q.total), 41., WHITE).strong());
             ui.label(txt(
-                format!("{} pz   •   {} / pz", x.qty, money(q.total / x.qty)),
+                format!(
+                    "Margine sul totale   {:.1}%",
+                    if q.total > 0. {
+                        100. * q.gain / q.total
+                    } else {
+                        0.
+                    }
+                )
+                .replace('.', ","),
                 16.,
                 ICE,
             ));
@@ -273,14 +298,15 @@ ui.label(txt(["Includi i supporti una volta sola. Le ristampe incidono su materi
                 }
             }
             ui.add_space(4.);
-            for i in 0..6 {
+            for i in 0..7 {
                 line(ui, LABELS[i], money(q.costs[i]), Some(COLORS[i]));
             }
             ui.separator();
-            line(ui, "Costo complessivo", money(q.cost), None);
-            line(ui, "Commissioni", money(q.fees), None);
-            line(ui, "Imponibile", money(q.net), None);
-            line(ui, "IVA", money(q.tax), None);
+            line(ui, "Costi vivi", money(q.live), None);
+            line(ui, "Totale costi", money(q.cost), None);
+            line(ui, "Ricarico", money(q.markup), None);
+            line(ui, "Prezzo di vendita", money(q.sale), None);
+            line(ui, "Sconto", money(q.discount), None);
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(txt("Guadagno stimato", 16., WHITE));
@@ -298,10 +324,11 @@ ui.label(txt(["Includi i supporti una volta sola. Le ristampe incidono su materi
             let mins = (q.time * 60.).round() as u64;
             ui.label(txt(
                 format!(
-                    "{} h {:02} min   /   {:.1} g   •   senza ristampe",
+                    "{} h {:02} min   /   {:.1} g   •   {} / h",
                     mins / 60,
                     mins % 60,
-                    q.weight
+                    q.weight,
+                    money(if q.time > 0. { q.live / q.time } else { 0. })
                 )
                 .replace('.', ","),
                 13.,
@@ -317,7 +344,7 @@ ui.label(txt(["Includi i supporti una volta sola. Le ristampe incidono su materi
                 )
                 .clicked()
             {
-                self.status = save(self.doc.export(x, &q), "html");
+                self.status = save(self.doc.export(&q), "html");
             }
             ui.label(txt(
                 "HTML stampabile o salvabile in PDF dal browser.",
@@ -344,7 +371,7 @@ impl eframe::App for App {
                     ui.label(txt("Preventivi di stampa", 16., SUB));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if button(ui, "Salva progetto", true) {
-                            self.status = match parse(&self.doc.raw) {
+                            self.status = match self.doc.quote() {
                                 Ok(_) => save(self.doc.encode(), "price3d"),
                                 Err(e) => e,
                             };
@@ -354,21 +381,18 @@ impl eframe::App for App {
                                 .add_filter("Price3D", &["price3d"])
                                 .pick_file()
                             {
-                                match fs::read_to_string(p)
-                                    .map_err(|e| e.to_string())
-                                    .and_then(|s| Doc::decode(&s))
-                                {
+                                match read_file(&p).and_then(|s| {
+                                    Doc::decode(&s).map(|d| (d, s.starts_with(b"Price3D/2")))
+                                }) {
                                     Ok(d) => {
                                         self.pending = Some(d);
-                                        self.tab = 0;
-                                        self.status.clear();
                                     }
                                     Err(e) => self.status = e,
                                 }
                             }
                         }
                         if button(ui, "+ Nuovo", false) {
-                            self.pending = Some(Doc::default());
+                            self.pending = Some((Doc::default(), false));
                         }
                     });
                 });
@@ -385,8 +409,7 @@ impl eframe::App for App {
                             self.pending = None;
                         }
                         if button(ui, "Continua", true) {
-                            self.doc = self.pending.take().unwrap();
-                            self.status.clear();
+                            let (doc,legacy)=self.pending.take().unwrap(); self.doc=doc; self.status=if legacy{"Progetto precedente · Scarti e prezzi ricalcolati. Controlla i valori.".into()}else{String::new()};
                             self.tab = 0;
                             self.pending = None;
                         }
@@ -428,17 +451,4 @@ impl eframe::App for App {
                     });
             });
     }
-}
-#[test]
-fn roundtrip() {
-    let d = Doc {
-        client: "<script>".into(),
-        ..Doc::default()
-    };
-    let loaded = Doc::decode(&d.encode()).unwrap();
-    assert_eq!(loaded.raw, d.raw);
-    let x = parse(&loaded.raw).unwrap();
-    let html = loaded.export(x, &x.quote());
-    assert!(html.contains("&lt;script&gt;"));
-    assert!(!html.contains("<script>"));
 }
