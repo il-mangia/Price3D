@@ -1,6 +1,6 @@
 # Price3D 2.1
 
-Apri **desktop/Price3D.exe** su Windows x64. Il preventivatore funziona offline. La cartella mobile è riservata a sviluppi futuri.
+Su Windows x64 avvia **desktop/Price3D-Setup-2.1.0.exe** per installare Price3D nel tuo profilo. Troverai Price3D nel menu Start. Puoi scegliere se aggiungere un collegamento sul desktop. Chiudi Price3D prima di aggiornarlo o disinstallarlo dalle impostazioni di Windows. Per usare la versione portatile apri **desktop/Price3D.exe**. Il preventivatore funziona offline. La cartella mobile è riservata a sviluppi futuri.
 
 ## Preparare un preventivo
 
@@ -28,3 +28,5 @@ Il test workbook verifica il caso da 55 g a 20 €/kg, due ore di stampa e 0,1 o
 ## Compilazione
 
 Servono Rust stabile per Windows x64 MSVC, Visual Studio Build Tools con C++ e Windows SDK. Da desktop esegui `cargo test --release --locked` e `cargo build --release --locked`. Copia `target/release/Price3D.exe` in desktop per aggiornare la versione distribuita.
+
+Per creare il pacchetto di installazione, apri installer/Price3D.iss con Inno Setup 6 e compila dopo aver aggiornato il binario portatile. Verifica che la versione nello script corrisponda a Cargo.toml. Per collaudare in una cartella temporanea senza collegamenti né registrazione del programma usa ISCC con /DSmokeTest.
