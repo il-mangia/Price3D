@@ -2,7 +2,7 @@
 
 # Price3D 2.1
 
-Su Windows x64 avvia **desktop/Price3D-Setup-2.1.0.exe** per installare Price3D nel tuo profilo. Troverai Price3D nel menu Start. Puoi scegliere se aggiungere un collegamento sul desktop. Chiudi Price3D prima di aggiornarlo o disinstallarlo dalle impostazioni di Windows. Per usare la versione portatile apri **desktop/Price3D.exe**. Su macOS apri **desktop/Price3D.app** (Apple Silicon). Il preventivatore funziona offline. La cartella mobile è riservata a sviluppi futuri.
+Su Windows x64 avvia **desktop/Price3D-Setup-2.1.0.exe** per installare Price3D nel tuo profilo. Troverai Price3D nel menu Start. Puoi scegliere se aggiungere un collegamento sul desktop. Chiudi Price3D prima di aggiornarlo o disinstallarlo dalle impostazioni di Windows. Per usare la versione portatile apri **desktop/Price3D.exe**. Su macOS ricompila il bundle **Price3D.app** seguendo [docs/mac-build.md](docs/mac-build.md); la build è per l'architettura host. Il preventivatore funziona offline. La cartella mobile è riservata a sviluppi futuri.
 
 ## Preparare un preventivo
 
