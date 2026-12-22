@@ -1,17 +1,18 @@
 <p align="center"><img src="desktop/assets/Logo.png" width="128" alt="Logo Price3D" /></p>
 
-# Price3D 2.1
+# Price3D 2.2
 
-Su Windows x64 avvia **desktop/Price3D-Setup-2.1.0.exe** per installare Price3D nel tuo profilo. Troverai Price3D nel menu Start. Puoi scegliere se aggiungere un collegamento sul desktop. Chiudi Price3D prima di aggiornarlo o disinstallarlo dalle impostazioni di Windows. Per usare la versione portatile apri **desktop/Price3D.exe**. Su macOS ricompila il bundle **Price3D.app** seguendo [docs/mac-build.md](docs/mac-build.md); la build è per l'architettura host. Il preventivatore funziona offline. La cartella mobile è riservata a sviluppi futuri.
+Su Windows x64 avvia **desktop/Price3D-Setup-2.2.0.exe** per installare Price3D nel tuo profilo. Troverai Price3D nel menu Start. Puoi scegliere se aggiungere un collegamento sul desktop. Chiudi Price3D prima di aggiornarlo o disinstallarlo dalle impostazioni di Windows. Per usare la versione portatile apri **desktop/Price3D.exe**. Su macOS ricompila il bundle **Price3D.app** seguendo [docs/mac-build.md](docs/mac-build.md); la build è per l'architettura host. Il preventivatore funziona offline. La versione [Android](mobile/README.md) condivide il motore Rust con il desktop.
 
 ## Preparare un preventivo
 
-1. Inserisci progetto e cliente. Con **+ Immagine** scegli una foto PNG, JPEG o WebP. Puoi sostituirla o rimuoverla. Il programma incorpora una copia PNG con lato massimo di 1600 pixel nel progetto e nel preventivo HTML.
+1. Inserisci progetto e cliente. Con **+ Immagine** scegli una foto PNG, JPEG o WebP. Puoi sostituirla o rimuoverla. Il programma incorpora una copia PNG con lato massimo di 1600 pixel nel progetto e nei preventivi PDF e HTML.
 2. In **Stampe** inserisci una riga per file o piatto. Usa il peso totale indicato dallo slicer, supporti e spurghi compresi. Inserisci le ore in decimali o come h:mm. Ripetizioni moltiplica peso e durata del piatto.
 3. In **Macchina** verifica le tariffe. La potenza è in kW. Ad esempio 350 W corrispondono a 0,35 kW. Per disattivare l'ammortamento imposta a zero la vita utile.
 4. In **Extra e lavoro** inserisci le ore manuali totali e aggiungi gli accessori, ognuno con quantità e costo unitario.
 5. In **Preventivo** imposta ricarico percentuale e sconto in euro. Puoi indicare mittente, contatti, data, numero e note.
-6. **Salva progetto** crea un file .price3d modificabile. **Esporta preventivo** genera un HTML autonomo con foto, righe e totale. Aprilo nel browser per stampare o salvare in PDF.
+6. In **Preventivo → Logo aziendale → Importa logo** seleziona un PNG, JPEG o WebP. Il logo viene salvato per il tuo utente, separatamente dalla foto e dal progetto. Puoi sostituirlo o rimuoverlo. Su Windows si trova in `%LOCALAPPDATA%\Price3D\azienda.png` e su macOS in `~/Library/Application Support/Price3D/azienda.png`.
+7. **Salva progetto** crea un file .price3d modificabile. **Esporta PDF** genera direttamente il preventivo A4. **Esporta HTML** mantiene la versione per il browser. Le avvertenze in `shared/avvertenze.txt` compaiono nel programma e in entrambi i formati. Conserva la cartella shared quando compili le app.
 
 I progetti 2.0 vengono ricalcolati. Le percentuali di scarto e fallimento vengono sommate, la progettazione passa agli extra, lo sconto diventa un importo fisso e le vecchie commissioni e imposte sono escluse. Verifica gli importi prima di salvare in formato 3.
 

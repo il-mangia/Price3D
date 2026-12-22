@@ -2,6 +2,7 @@ use crate::model::*;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use std::fmt::Write;
 use std::io::Cursor;
+pub const NOTICES: &str = include_str!("../../shared/avvertenze.txt");
 fn decode_image(bytes: &[u8]) -> Result<DynamicImage, String> {
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
@@ -29,9 +30,11 @@ impl Photo {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             png: buf.into_inner(),
+            #[cfg(feature = "desktop-ui")]
             texture: None,
         })
     }
+    #[cfg(feature = "desktop-ui")]
     pub fn show(&mut self, ui: &mut eframe::egui::Ui) {
         use eframe::egui::*;
         if self.texture.is_none() {
@@ -189,7 +192,16 @@ impl Doc {
         d.quote()?;
         Ok(d)
     }
+    #[cfg(any(test, not(feature = "desktop-ui")))]
     pub fn export(&self, q: &Quote) -> String {
+        self.html(q, None)
+    }
+    pub fn html(&self, q: &Quote, company: Option<&Photo>) -> String {
+        let logo=company.map(|p|format!(r#"<img alt="Logo aziendale" style="margin:0 0 15px;max-width:180px;max-height:80px;border-radius:0" src="data:image/png;base64,{}">"#,base64(&p.png))).unwrap_or_default();
+        let footer = NOTICES
+            .lines()
+            .map(|s| format!("<p>{}</p>", escape(s)))
+            .collect::<String>();
         let [title, client, issuer, contacts, date, id, notes] =
             self.info.each_ref().map(|s| escape(s));
         let photo = self
@@ -246,9 +258,9 @@ impl Doc {
         format!(
             r#"<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Preventivo {id} • {title}</title>
 <style>body{{margin:5% auto;width:90%;max-width:760px;font:16px/1.5 'Segoe UI',sans-serif;color:#10273d;overflow-wrap:anywhere}}header{{border-top:6px solid #0085a4;padding-top:16px;color:#007690;letter-spacing:1px}}b{{float:right}}h2{{color:#007690}}img{{display:block;max-width:100%;max-height:270px;margin:18px auto;border-radius:12px}}table{{border-collapse:collapse;width:100%;text-align:left}}td,th{{padding:10px;border-bottom:1px solid #dae3ef}}td:last-child,th:last-child{{text-align:right}}small{{color:#526a80}}section,tr{{break-inside:avoid}}@media print{{body{{width:100%;margin:0}}}}</style>
-<header>PRICE3D &nbsp; / &nbsp; PREVENTIVO {id} <b>{date}</b></header><p>{issuer} &nbsp; {contacts}</p><h1>{title}</h1><p>{client}</p>{photo}
+<header>{logo}PREVENTIVO {id} <b>{date}</b></header><p>{issuer} &nbsp; {contacts}</p><h1>{title}</h1><p>{client}</p>{photo}
 <table><thead><tr><th>Descrizione</th><th>Materiale / tipo</th><th>Qtà</th></tr></thead><tbody>{rows}</tbody></table>
-<section>{discount}<h2>Totale da pagare <b>{}</b></h2><p>{notes}</p><small>Preventivo non fiscale. Importi in euro.</small></section></html>"#,
+<section>{discount}<h2>Totale da pagare <b>{}</b></h2><p>{notes}</p><small>Preventivo non fiscale. Importi in euro.</small></section><footer style="break-inside:avoid;border-top:1px solid #dae3ef;margin-top:24px;color:#42596a;font-size:13px">{footer}</footer></html>"#,
             money(q.total)
         )
     }

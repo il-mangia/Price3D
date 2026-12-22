@@ -1,0 +1,47 @@
+name: Price3D Android
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android tools
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;28.2.13676358"
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+      - name: Test Rust and JNI
+        run: |
+          cargo test --locked
+          cargo build --locked
+          javac -encoding UTF-8 -d target/smoke app/src/main/java/it/price3d/Core.java tests/Smoke.java
+          java -Djava.library.path=target/debug -cp target/smoke it.price3d.Smoke
+      - name: Build and verify APK
+        run: |
+          gradle --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk Price3D-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Price3D-debug.apk
+          for abi in arm64-v8a x86_64; do
+            unzip -t Price3D-debug.apk "lib/$abi/libprice3d.so"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Price3D-Android
+          path: mobile/Price3D-debug.apk
+          if-no-files-found: error

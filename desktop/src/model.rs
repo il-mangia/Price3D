@@ -41,6 +41,7 @@ pub struct Doc {
 }
 pub struct Photo {
     pub png: Vec<u8>,
+    #[cfg(feature = "desktop-ui")]
     pub texture: Option<eframe::egui::TextureHandle>,
 }
 impl Default for Doc {

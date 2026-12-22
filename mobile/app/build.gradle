@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application' version '8.11.1'
+}
+
+android {
+    namespace 'it.price3d'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'it.price3d'
+        minSdk 26
+        targetSdk 36
+        versionCode 3
+        versionName '2.2.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main {
+        assets.srcDir '../../shared'
+        jniLibs.srcDir 'build/rust'
+        res.srcDir 'build/branding'
+    }
+}
+
+def logo = tasks.register('copyLogo', Copy) {
+    from '../../desktop/assets/Logo.png'
+    into 'build/branding/drawable-nodpi'
+    rename 'Logo.png', 'logo.png'
+}
+
+def rust = tasks.register('buildRust', Exec) {
+    workingDir rootProject.projectDir
+    environment 'ANDROID_NDK_HOME', new File(android.sdkDirectory, "ndk/${android.ndkVersion}").absolutePath
+    commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '-t', 'x86_64', '-p', '26',
+        '-o', 'app/build/rust', 'build', '--locked', '--release'
+}
+tasks.named('preBuild') { dependsOn rust, logo }

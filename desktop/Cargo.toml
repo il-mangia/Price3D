@@ -1,9 +1,11 @@
 [package]
 name = "Price3D"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 
 [dependencies]
+ttf-parser = "0.25"
+flate2 = "1"
 eframe = { version = "0.28.1", default-features = false, features = ["default_fonts", "glow"] }
 image = { version = "0.25", default-features = false, features = ["png","jpeg","webp"] }
 rfd = "0.15"
@@ -12,3 +14,6 @@ rfd = "0.15"
 opt-level = 2
 strip = true
 
+[features]
+default = ["desktop-ui"]
+desktop-ui = []

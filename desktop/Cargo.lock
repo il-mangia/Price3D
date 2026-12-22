@@ -4,11 +4,13 @@ version = 4
 
 [[package]]
 name = "Price3D"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "eframe",
+ "flate2",
  "image",
  "rfd",
+ "ttf-parser",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod document;
 mod model;
+mod pdf;
 use eframe::egui::*;
 use model::*;
 use std::fs;
@@ -52,11 +53,22 @@ fn main() -> eframe::Result<()> {
                 s.text_styles
                     .insert(TextStyle::Button, FontId::proportional(15.));
             });
+            let (company, status) = match company_logo().and_then(|path| {
+                if path.try_exists().map_err(|e| e.to_string())? {
+                    Photo::new(&read_file(&path)?).map(Some)
+                } else {
+                    Ok(None)
+                }
+            }) {
+                Ok(logo) => (logo, String::new()),
+                Err(e) => (None, format!("Logo aziendale non caricato · {e}")),
+            };
             Ok(Box::new(App {
+                company,
                 logo: ctx.load_texture("Price3D", img, TextureOptions::LINEAR),
                 doc: Doc::default(),
                 tab: 0,
-                status: String::new(),
+                status,
                 pending: None,
             }))
         }),
@@ -68,7 +80,23 @@ fn read_file(path: &std::path::Path) -> Result<Vec<u8>, String> {
     }
     fs::read(path).map_err(|e| e.to_string())
 }
+fn company_logo() -> Result<std::path::PathBuf, String> {
+    use std::{env, path::PathBuf};
+    #[cfg(windows)]
+    let root = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let root = env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support"));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let root = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")));
+    Ok(root
+        .ok_or("Cartella dati non disponibile")?
+        .join("Price3D")
+        .join("azienda.png"))
+}
 struct App {
+    company: Option<Photo>,
     logo: TextureHandle,
     doc: Doc,
     tab: usize,
@@ -147,6 +175,61 @@ fn save(data: impl AsRef<[u8]>, ext: &str) -> String {
     }
 }
 impl App {
+    fn branding(&mut self, ui: &mut Ui) {
+        ui.separator();
+        ui.label(txt("Logo aziendale", 16., NAVY).strong());
+        ui.label(txt(
+            "Usato per tutti i preventivi su questo dispositivo.",
+            14.,
+            SUB,
+        ));
+        if let Some(p) = &mut self.company {
+            p.show(ui);
+        }
+        ui.horizontal(|ui| {
+            if button(
+                ui,
+                if self.company.is_some() {
+                    "Cambia logo"
+                } else {
+                    "Importa logo"
+                },
+                false,
+            ) {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Logo", &["png", "jpg", "jpeg", "webp"])
+                    .pick_file()
+                {
+                    let result = (|| -> Result<Photo, String> {
+                        let photo = Photo::new(&read_file(&path)?)?;
+                        let dest = company_logo()?;
+                        fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+                        let temp = dest.with_extension(format!("{}.tmp", std::process::id()));
+                        fs::write(&temp, &photo.png)
+                            .and_then(|_| fs::rename(temp, dest))
+                            .map_err(|e| e.to_string())?;
+                        Ok(photo)
+                    })();
+                    match result {
+                        Ok(p) => {
+                            self.company = Some(p);
+                            self.status = "Logo aziendale salvato".into();
+                        }
+                        Err(e) => self.status = e,
+                    }
+                }
+            }
+            if self.company.is_some() && button(ui, "Rimuovi logo", false) {
+                match company_logo().and_then(|p| fs::remove_file(p).map_err(|e| e.to_string())) {
+                    Ok(()) => {
+                        self.company = None;
+                        self.status = "Logo rimosso".into();
+                    }
+                    Err(e) => self.status = e,
+                }
+            }
+        });
+    }
     fn form(&mut self, ui: &mut Ui) {
         let w = ui.available_width() - 44.;
         let col = (w - 10.) / 2.;
@@ -250,6 +333,7 @@ ui.label(txt("Il ricarico si applica al costo completo. Lo sconto è in euro.",1
 ui.separator();
 for pair in [[2,3],[4,5]]{ui.horizontal(|ui|{for i in pair{field(ui,["Emesso da","Contatti","Data","Numero preventivo"][i-2],"",&mut d.info[i],col,"Facoltativo");}});}
 field(ui,"Note e pagamento","",&mut d.info[6],w,"");
+self.branding(ui);
 }
 }
 });
@@ -338,19 +422,20 @@ field(ui,"Note e pagamento","",&mut d.info[6],w,"");
             if ui
                 .add_sized(
                     [w, 43.],
-                    Button::new(txt("Esporta preventivo", 16., NAVY).strong())
+                    Button::new(txt("Esporta PDF", 16., NAVY).strong())
                         .fill(CYAN)
                         .rounding(9.),
                 )
                 .clicked()
             {
-                self.status = save(self.doc.export(&q), "html");
+                self.status = match pdf::export(&self.doc, &q, self.company.as_ref()) {
+                    Ok(bytes) => save(bytes, "pdf"),
+                    Err(e) => e,
+                };
             }
-            ui.label(txt(
-                "HTML stampabile o salvabile in PDF dal browser.",
-                13.,
-                ICE,
-            ));
+            if button(ui, "Esporta HTML", false) {
+                self.status = save(self.doc.html(&q, self.company.as_ref()), "html");
+            }
         });
     }
 }
@@ -447,6 +532,13 @@ impl eframe::App for App {
                                     self.summary(ui);
                                 },
                             );
+                        });
+                        ui.add_space(8.);
+                        card(WHITE).show(ui, |ui| {
+                            ui.set_width(w - 44.);
+                            for line in document::NOTICES.lines() {
+                                ui.label(txt(line, 14., SUB));
+                            }
                         });
                     });
             });
